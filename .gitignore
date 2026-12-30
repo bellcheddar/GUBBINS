@@ -1,0 +1,6 @@
+logs/
+.DS_Store
+__pycache__/
+*.tmp
+*.cc-restore
+.venv/
