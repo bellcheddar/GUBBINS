@@ -14,7 +14,12 @@ Backs up and restores Claude and Claude Code state with git.
 
 Marc C. Deller, D.Phil. · marcdeller.com · mdeller.com · marc@marcdeller.com
 
-Put this file in an empty folder (the backup repo) and run it from there:
+The app and your backups live in separate git repos. This script sits in the app
+folder (which can be public); backups go to a private repo of their own, by default
+the folder GUBBINS-backup next to the app folder. Use --repo PATH or the environment
+variable GUBBINS_REPO to put it somewhere else. GUBBINS refuses to back up into the
+app folder, and refuses to back up or push when the backup repo's GitHub remote is
+public or cannot be confirmed private.
 
     uv run GUBBINS.py                 open the dashboard
     uv run GUBBINS.py --auto          back up the saved selection, no interface
@@ -22,7 +27,9 @@ Put this file in an empty folder (the backup repo) and run it from there:
     uv run GUBBINS.py --restore --yes restore everything in the repo
     uv run GUBBINS.py --install-schedule / --remove-schedule
 
-What it stores, under ./backup:
+    uv run GUBBINS.py --repo PATH           use another backup repo
+
+What it stores, under backup/ in the backup repo:
   * small files as plain copies, so git diffs stay readable
   * transcripts and any file over 50 MB as 64 MiB slices, each zstd-compressed,
     so every piece stays under GitHub's 100 MB limit and unchanged slices are
@@ -73,7 +80,8 @@ ROOTS = {
     "desktop": HOME / "Library" / "Application Support" / "Claude",
     "home": HOME,
 }
-REPO = Path(__file__).resolve().parent
+APP_DIR = Path(__file__).resolve().parent
+REPO = Path(os.environ.get("GUBBINS_REPO") or APP_DIR.parent / "GUBBINS-backup").expanduser().resolve()
 CHUNK = 64 * 1024 * 1024          # raw slice size before compression
 BIG = 50 * 1024 * 1024            # files above this are always sliced
 BATCH = 400 * 1024 * 1024         # most new data per commit (GitHub rejects pushes over 2 GB)
@@ -539,6 +547,9 @@ class Engine:
         t0 = time.monotonic()
         res = Result()
         ensure_repo(self.rep)
+        if remote_visibility() == "PUBLIC":
+            raise UnsafeRepo(f"The backup repo's GitHub remote ({remote_url()}) is public. Nothing was backed up. "
+                             "Make that repo private, or point GUBBINS at a private repo with --repo.")
         man = self.manifest()
         old_files: dict = man.get("files", {})
         new_files: dict = {}
@@ -653,7 +664,7 @@ class Engine:
             if r.returncode != 0:
                 self.rep.log("git commit failed: " + r.stderr.decode(errors="replace").strip()[:300], "err")
         git("add", "-A", "-f", "--", "backup", "config.json")  # the rest, plus anything a crashed run left
-        git("add", "--", ".gitignore", ".gitattributes", "README.md", Path(__file__).name)
+        git("add", "--", ".gitignore", ".gitattributes", "README.md")
         if git("diff", "--cached", "--quiet").returncode != 0:
             r = git("commit", "-q", "-m",
                     f"Backup {stamp} from {host}: {res.changed} changed, {res.removed} removed")
@@ -741,29 +752,21 @@ class Engine:
 
 
 # ───────────────────────────── git and schedule ─────────────────────────────
-README = f"""# GUBBINS
+README = f"""# GUBBINS backup
 
-**G**it **U**pload of **B**ot **B**rains, **I**nstructions, **N**otes & **S**ettings.
-
-Backup of Claude and Claude Code state for {BRAND_NAME}
+Private backup of Claude and Claude Code state for {BRAND_NAME}
 [{BRAND_SITES[0]}](https://{BRAND_SITES[0]}) · [{BRAND_SITES[1]}](https://{BRAND_SITES[1]}) · {BRAND_EMAIL}
 
-Everything here is written by `GUBBINS.py`. Project code lives in each project's own repo;
-this repo holds what those repos do not: global settings, skills, plugin lists, project memory,
-transcripts, desktop app settings and, if switched on, encrypted logins.
-
-## Use
-
-    uv run GUBBINS.py                  # dashboard: Back up, Restore, History
-    uv run GUBBINS.py --auto           # back up the saved selection, no interface
-    uv run GUBBINS.py --restore --yes  # restore everything onto this machine
+Everything here is written by GUBBINS (https://github.com/bellcheddar/GUBBINS). Keep this repo
+private: only the logins source is encrypted, everything else is stored as it is on disk.
 
 ## Restore on a new Mac
 
-1. Install git, uv and Claude Code, then clone this repo.
-2. Run `uv run GUBBINS.py`, open the Restore tab, pick what to bring back.
-3. Encrypted logins need the passphrase you chose. It is not stored in this repo.
-4. Quit Claude and Claude Code first; they rewrite some of these files while running.
+1. Install git, uv and Claude Code.
+2. Clone the GUBBINS app repo, and clone this repo next to it as `GUBBINS-backup`.
+3. Quit Claude and Claude Code; they rewrite some of these files while running.
+4. In the app folder run `uv run GUBBINS.py`, open the Restore tab and pick what to bring back.
+5. Encrypted logins need the passphrase you chose. It is not stored in this repo.
 
 Transcript folders are named after the project's full path, so they line up again only if the
 projects sit at the same paths (same user name and folders) on the new machine.
@@ -773,7 +776,41 @@ files end in `.enc`. `backup/manifest.json` records where every file belongs.
 """
 
 
+class UnsafeRepo(Exception):
+    pass
+
+
+def check_location() -> str | None:
+    """Return a reason the backup repo location is unacceptable, or None."""
+    if REPO == APP_DIR or APP_DIR in REPO.parents or REPO in APP_DIR.parents:
+        return (f"The backup repo ({REPO}) must be separate from the app folder ({APP_DIR}). "
+                "Backups never go into the app's own repo.")
+    if REPO == HOME or ROOTS["claude"] in (REPO, *REPO.parents):
+        return "The backup repo cannot be your home folder or inside ~/.claude."
+    return None
+
+
+def remote_visibility() -> str:
+    """NONE (no remote), LOCAL (not GitHub), PRIVATE, PUBLIC, INTERNAL or UNKNOWN."""
+    url = remote_url() if (REPO / ".git").exists() else None
+    if not url:
+        return "NONE"
+    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url)
+    if not m:
+        return "LOCAL"
+    try:
+        r = run(["gh", "repo", "view", m.group(1), "--json", "visibility", "-q", ".visibility"], timeout=30)
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return "UNKNOWN"
+    vis = r.stdout.decode().strip().upper()
+    return vis if r.returncode == 0 and vis else "UNKNOWN"
+
+
 def ensure_repo(rep: Reporter) -> None:
+    bad = check_location()
+    if bad:
+        raise UnsafeRepo(bad)
+    REPO.mkdir(parents=True, exist_ok=True)
     if not (REPO / ".git").exists():
         r = git("init", "-q", "-b", "main")
         if r.returncode != 0:
@@ -784,7 +821,7 @@ def ensure_repo(rep: Reporter) -> None:
                        ("README.md", README)):
         if not (REPO / name).exists():
             (REPO / name).write_text(text)
-    (REPO / "backup").mkdir(exist_ok=True)
+    (REPO / "backup").mkdir(parents=True, exist_ok=True)
 
 
 def remote_url() -> str | None:
@@ -794,8 +831,13 @@ def remote_url() -> str | None:
 
 def push_all(rep: Reporter) -> str:
     """Push commit by commit, oldest first, so no single push exceeds GitHub's 2 GB limit."""
-    if not remote_url():
+    vis = remote_visibility()
+    if vis == "NONE":
         return "committed locally (no GitHub remote yet)"
+    if vis not in ("PRIVATE", "LOCAL"):
+        rep.log(f"Not pushed: the backup repo's GitHub remote is {vis.lower()}, and GUBBINS only pushes "
+                "to a repo it can confirm is private.", "err")
+        return "committed locally, push refused"
     branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.decode().strip() or "main"
     has_up = git("rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}").returncode == 0
     rng = f"origin/{branch}..HEAD" if has_up else "HEAD"
@@ -840,11 +882,12 @@ def install_schedule(rep: Reporter, hour: int = 9) -> bool:
     if not uv:
         rep.log("uv was not found on PATH, so the schedule was not installed.", "err")
         return False
+    ensure_repo(rep)
     (REPO / "logs").mkdir(exist_ok=True)
     plist = {
         "Label": LAUNCHD_LABEL,
-        "ProgramArguments": [uv, "run", "--script", str(Path(__file__).resolve()), "--auto"],
-        "WorkingDirectory": str(REPO),
+        "ProgramArguments": [uv, "run", "--script", str(Path(__file__).resolve()), "--auto", "--repo", str(REPO)],
+        "WorkingDirectory": str(APP_DIR),
         "StartCalendarInterval": {"Hour": hour, "Minute": 0},
         "StandardOutPath": str(REPO / "logs" / "auto.log"),
         "StandardErrorPath": str(REPO / "logs" / "auto.log"),
@@ -859,7 +902,7 @@ def install_schedule(rep: Reporter, hour: int = 9) -> bool:
     if r.returncode != 0:
         rep.log("launchctl could not load the schedule: " + r.stderr.decode(errors="replace").strip(), "err")
         return False
-    rep.log(f"Daily backup scheduled for {hour:02d}:00. Log: logs/auto.log", "ok")
+    rep.log(f"Daily backup scheduled for {hour:02d}:00. Log: {REPO / 'logs' / 'auto.log'}", "ok")
     return True
 
 
@@ -1273,7 +1316,7 @@ def run_dashboard(build_only: bool = False):
                     return
                 phrase, remember = result
                 try:
-                    (REPO / "backup").mkdir(exist_ok=True)
+                    (REPO / "backup").mkdir(parents=True, exist_ok=True)
                     self.vault = Vault(phrase)
                 except WrongPassphrase:
                     self.write_log("That passphrase does not match the one this repo was encrypted with.", "err")
@@ -1381,7 +1424,7 @@ def run_dashboard(build_only: bool = False):
                     return
                 self.push_screen(
                     Confirm("Connect GitHub", f"Create a private GitHub repo named '{REPO.name}' under your "
-                            "account and connect this folder to it? Nothing is pushed until the next backup.",
+                            "account and connect the backup folder to it? Nothing is pushed until the next backup.",
                             "Create private repo"),
                     lambda ok: ok and self.start_job(lambda eng: connect_github(eng.rep)))
             elif bid == "schedule":
@@ -1392,7 +1435,7 @@ def run_dashboard(build_only: bool = False):
                     self.push_screen(
                         Confirm("Schedule a daily backup", "Run this backup every day at 09:00 with the current "
                                 "selection? macOS may ask once to let uv read this folder.", "Schedule"),
-                        lambda ok: ok and (save_json(REPO / "config.json", self.cfg),
+                        lambda ok: ok and (ensure_repo(_AppReporter(self)), save_json(REPO / "config.json", self.cfg),
                                            install_schedule(_AppReporter(self)), self.refresh_side()))
             elif bid == "restore-go":
                 gids = list(self.query_one("#restore-list", SelectionList).selected)
@@ -1436,7 +1479,7 @@ def headless_vault(cfg: dict, rep: Reporter, need: bool) -> Vault | None:
     if not phrase:
         return None
     try:
-        (REPO / "backup").mkdir(exist_ok=True)
+        (REPO / "backup").mkdir(parents=True, exist_ok=True)
         return Vault(phrase)
     except WrongPassphrase:
         rep.log("The passphrase does not match this repo.", "err")
@@ -1453,10 +1496,15 @@ def main() -> int:
     ap.add_argument("--list", action="store_true", help="show every source with its size")
     ap.add_argument("--install-schedule", action="store_true", help="run --auto every day at 09:00")
     ap.add_argument("--remove-schedule", action="store_true")
+    ap.add_argument("--repo", help="backup repo folder (default: GUBBINS-backup next to the app folder)")
     args = ap.parse_args()
 
-    if REPO == HOME or ROOTS["claude"] in (REPO, *REPO.parents):
-        print("Put this script in its own folder (not your home folder or ~/.claude) and run it from there.")
+    global REPO
+    if args.repo:
+        REPO = Path(args.repo).expanduser().resolve()
+    bad = check_location()
+    if bad:
+        print(bad)
         return 2
 
     rep: Reporter = RichReporter() if sys.stdout.isatty() else Reporter()
@@ -1478,7 +1526,11 @@ def main() -> int:
         return 0
     if args.auto:
         vault = headless_vault(cfg, rep, "secrets" in cfg["groups"])
-        res = Engine(rep).backup(cfg, vault, push=not args.no_push)
+        try:
+            res = Engine(rep).backup(cfg, vault, push=not args.no_push)
+        except UnsafeRepo as ex:
+            rep.log(str(ex), "err")
+            return 2
         return 1 if res.failed else 0
     if args.restore:
         files = Engine(rep).manifest().get("files", {})

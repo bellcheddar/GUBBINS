@@ -1,6 +1,6 @@
 # 🗄️ GUBBINS
 
-> **Git Upload of Bot Brains, Instructions, Notes & Settings: every bit of Claude that your project repos miss, backed up to one private repo.**
+> **Git Upload of Bot Brains, Instructions, Notes & Settings: every bit of Claude that your project repos miss, backed up to one private repo of its own.**
 
 ![python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white) ![textual](https://img.shields.io/badge/interface-Textual%20dashboard-467FF7) ![single file](https://img.shields.io/badge/single%20file-uv%20run-00897B) ![encryption](https://img.shields.io/badge/logins-AES--256--GCM-9b51e0) ![platform](https://img.shields.io/badge/platform-macOS-467FF7?logo=apple&logoColor=white) ![author](https://img.shields.io/badge/author-Marc%20C.%20Deller%2C%20D.Phil.-1C244B)
 
@@ -14,9 +14,25 @@
 
 ---
 
-GUBBINS is a single Python script that backs up and restores Claude and Claude Code state with git. Project code lives in each project's own repo; this repo holds what those repos do not: global settings, skills, plugin lists, project memory, transcripts, desktop app settings and, if switched on, encrypted logins.
+GUBBINS is a single Python script that backs up and restores Claude and Claude Code state with git. Project code lives in each project's own repo; GUBBINS backs up what those repos do not: global settings, skills, plugin lists, project memory, transcripts, desktop app settings and, if switched on, encrypted logins.
 
 Why it matters: a working Claude setup is months of accumulated settings, skills, memory and conversation history, almost none of which sits inside a project folder, so a lost or replaced Mac takes all of it with it. GUBBINS puts the lot under version control in a form GitHub will accept, with large transcripts sliced and compressed and anything sensitive encrypted before it leaves the machine. It is useful for: moving to a new Mac, recovering from a wiped `~/.claude`, keeping transcripts after Claude clears them out, and seeing what changed in your setup over time.
+
+## 🔒 Where backups go
+
+This repo holds the app only. Your backups go to a separate git repo, which must stay private.
+
+| Setting | Value |
+|---|---|
+| Default backup repo | A folder named `GUBBINS-backup` next to the app folder |
+| Change it | `--repo PATH`, or the environment variable `GUBBINS_REPO` |
+| GitHub remote | The Connect GitHub button creates a private repo named after the backup folder |
+
+GUBBINS enforces the separation:
+
+- It refuses to run if the backup repo is the app folder, or sits inside it.
+- It refuses to back up if the backup repo's GitHub remote is public.
+- It only pushes to a GitHub remote it can confirm is private. If it cannot check (for example, when offline), it commits locally and does not push.
 
 ## ✨ Features
 
@@ -46,20 +62,22 @@ Dependencies (installed automatically by uv): `textual`, `zstandard`, `cryptogra
 
 ## 🚀 Usage
 
-Run everything from this folder.
+Run everything from the app folder.
 
 ```bash
 uv run GUBBINS.py                  # open the dashboard
 uv run GUBBINS.py --auto           # back up the saved selection, no interface
 uv run GUBBINS.py --list           # show every source with its size
-uv run GUBBINS.py --restore --yes  # restore everything in the repo onto this Mac
+uv run GUBBINS.py --restore --yes  # restore everything in the backup repo onto this Mac
+uv run GUBBINS.py --repo PATH      # use another backup repo
 ```
 
 | Option | What it does |
 |---|---|
 | (none) | Opens the dashboard |
 | `--auto` | Backs up the saved selection without the dashboard |
-| `--restore` | Restores from this repo without the dashboard |
+| `--restore` | Restores from the backup repo without the dashboard |
+| `--repo PATH` | Uses another backup repo folder |
 | `--groups a,b` | Limits `--auto` or `--restore` to the listed source ids |
 | `--yes` | Does not ask before restoring |
 | `--no-push` | Commits but does not push |
@@ -88,6 +106,8 @@ Transcripts, history, desktop sessions and extras stay in the backup after the o
 
 ## 📊 Output
 
+All paths are inside the backup repo.
+
 | Path | Contents |
 |---|---|
 | `backup/claude/` | Files from `~/.claude` |
@@ -106,15 +126,15 @@ Files stored as slices end in `.partNNNN.zst`. Encrypted files end in `.enc`.
 
 Ticking "Logins, tokens and keys" asks for a passphrase. Files in that source are encrypted with AES-256-GCM, using a key derived from the passphrase by scrypt.
 
-- The passphrase is not stored in this repo. If you lose it, those files cannot be restored; keep a copy in your password manager.
+- The passphrase is not stored in either repo. If you lose it, those files cannot be restored; keep a copy in your password manager.
 - Scheduled runs can include logins only if the passphrase is remembered in the macOS Keychain.
-- Everything outside this source is stored unencrypted, so keep the GitHub repo private.
+- Everything outside this source is stored unencrypted, which is why the backup repo must stay private.
 
 ## ♻️ Restore on a new Mac
 
-1. Install git, uv and Claude Code, then clone this repo.
+1. Install git, uv and Claude Code, then clone this repo and clone your backup repo next to it as `GUBBINS-backup`.
 2. Quit Claude and Claude Code; they rewrite some of these files while running.
-3. Run `uv run GUBBINS.py`, open the Restore tab and pick what to bring back.
+3. In the app folder run `uv run GUBBINS.py`, open the Restore tab and pick what to bring back.
 4. Enter your passphrase if you are restoring logins.
 
 Transcript folders are named after each project's full path, so they line up again only if the projects sit at the same paths (same user name and folders) on the new machine.
