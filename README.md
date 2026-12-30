@@ -8,13 +8,13 @@
 <tr>
 <td>🌐 <b>Website</b></td><td><a href="https://marcdeller.com" target="_blank" rel="noopener noreferrer">marcdeller.com</a> · <a href="https://mdeller.com" target="_blank" rel="noopener noreferrer">mdeller.com</a></td>
 <td>✉️ <b>Contact</b></td><td><a href="mailto:marc@marcdeller.com">marc@marcdeller.com</a></td>
-<td>🐙 <b>GitHub</b></td><td><a href="https://github.com/bellcheddar" target="_blank" rel="noopener noreferrer">@bellcheddar</a></td>
+<td>🐙 <b>GitHub</b></td><td><a href="https://github.com/bellcheddar/GUBBINS" target="_blank" rel="noopener noreferrer">github.com/bellcheddar/GUBBINS</a></td>
 </tr>
 </table>
 
 ---
 
-GUBBINS is a single Python script that backs up and restores Claude and Claude Code state with git. Project code lives in each project's own repo; GUBBINS backs up what those repos do not: global settings, skills, plugin lists, project memory, transcripts, desktop app settings and, if switched on, encrypted logins.
+GUBBINS: **G**it **U**pload of **B**ot **B**rains, **I**nstructions, **N**otes & **S**ettings. It is a single Python script that backs up and restores Claude and Claude Code state with git. Project code lives in each project's own repo; GUBBINS backs up what those repos do not: global settings, skills, plugin lists, project memory, transcripts, desktop app settings and, if switched on, encrypted logins.
 
 Why it matters: a working Claude setup is months of accumulated settings, skills, memory and conversation history, almost none of which sits inside a project folder, so a lost or replaced Mac takes all of it with it. GUBBINS puts the lot under version control in a form GitHub will accept, with large transcripts sliced and compressed and anything sensitive encrypted before it leaves the machine. It is useful for: moving to a new Mac, recovering from a wiped `~/.claude`, keeping transcripts after Claude clears them out, and seeing what changed in your setup over time.
 
