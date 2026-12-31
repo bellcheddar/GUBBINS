@@ -67,7 +67,7 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 # ───────────────────────────── constants ─────────────────────────────
 APP_NAME = "GUBBINS"
-VERSION = "1.0.0"
+VERSION = "1.2"               # major.minor; packaging/build_dmg.sh adds one to the minor on each build
 TAGLINE = "Git Upload of Bot Brains, Instructions, Notes & Settings"
 BRAND_NAME = "Marc C. Deller, D.Phil."
 BRAND_SITES = ["marcdeller.com", "mdeller.com"]
@@ -270,21 +270,50 @@ class GroupStat:
     size: int = 0
     largest: int = 0
     largest_name: str = ""
+    new: int = 0              # not in the backup yet
+    changed: int = 0          # size or time differs from the backup
+    pending: int = 0          # bytes in new and changed files
+    removed: int = 0          # in the backup, no longer on disk
+    items: list = field(default_factory=list)   # (size, key, "new" | "changed"), largest first
 
 
-def scan(cfg: dict) -> dict[str, GroupStat]:
+PLAN_KEEP = 60                # most files listed per source in the "Next backup" panel
+
+
+def scan(cfg: dict, known: dict | None = None) -> dict[str, GroupStat]:
+    """Count every source and, given the manifest's files, work out what the next backup will store."""
+    known = known or {}
     stats = {}
     for g in all_groups(cfg):
         s = GroupStat()
-        for _root, rel, f in iter_files(g):
+        seen = set()
+        for root, rel, f in iter_files(g):
             try:
-                size = f.stat().st_size
+                st = f.stat()
             except OSError:
                 continue
+            size = st.st_size
             s.count += 1
             s.size += size
             if size > s.largest:
                 s.largest, s.largest_name = size, rel
+            key = f"{root}/{rel}"
+            seen.add(key)
+            old = known.get(key)
+            if old is None or old.get("gone"):
+                what = "new"
+                s.new += 1
+            elif old.get("size") != size or old.get("mtime") != st.st_mtime_ns:
+                what = "changed"
+                s.changed += 1
+            else:
+                continue
+            s.pending += size
+            s.items.append((size, key, what))
+        s.removed = sum(1 for k, e in known.items() if e.get("group") == g.id and k not in seen
+                        and not e.get("gone") and e.get("kind") != "keychain")
+        s.items.sort(reverse=True)
+        del s.items[PLAN_KEEP:]
         stats[g.id] = s
     return stats
 
@@ -1205,7 +1234,12 @@ def run_dashboard(build_only: bool = False):
         #bar Bar > .bar--complete {{ color: {GREEN}; }}
         .row {{ height: auto; margin-top: 1; }}
         .row Button {{ margin-right: 1; }}
-        #log {{ height: 9; border: round {BLUE}; padding: 0 1; background: #0b0f18; }}
+        #bottom {{ height: 10; }}
+        #log {{ width: 1fr; height: 100%; border: round {BLUE}; padding: 0 1; background: #0b0f18;
+                border-title-color: {BLUE_LIGHT}; overflow-x: hidden; }}
+        #plan {{ width: 50%; height: 100%; border: round {BLUE}; padding: 0 1; background: #0b0f18;
+                 border-title-color: {BLUE_LIGHT}; overflow-x: hidden; }}
+        #right {{ overflow-y: auto; }}
         #restore-info {{ height: auto; margin: 1 0; }}
         #spark {{ height: 3; margin-bottom: 1; }}
         Sparkline > .sparkline--max-color {{ color: {BLUE_LIGHT}; }}
@@ -1268,7 +1302,9 @@ def run_dashboard(build_only: bool = False):
                     yield Static("Size of the backup after each run", id="spark-label")
                     yield Sparkline([0], id="spark", summary_function=max)
                     yield DataTable(id="hist")
-            yield RichLog(id="log", markup=True, max_lines=500, wrap=True)
+            with Horizontal(id="bottom"):
+                yield RichLog(id="log", markup=True, max_lines=500, wrap=True, min_width=20)
+                yield RichLog(id="plan", max_lines=400, wrap=False, min_width=20, auto_scroll=False)
             yield Footer()
 
         # ── start-up ──
@@ -1276,6 +1312,7 @@ def run_dashboard(build_only: bool = False):
             self.query_one("#sources", SelectionList).border_title = "Sources"
             self.query_one("#restore-list", SelectionList).border_title = "In this repo"
             self.query_one("#log", RichLog).border_title = "Activity"
+            self.query_one("#plan", RichLog).border_title = "Next backup"
             self.query_one("#hist", DataTable).add_columns("When", "Changed", "Removed", "Written", "Backup size", "Took")
             self.set_interval(0.12, self.tick_banner)
             self.write_log(f"Backup repo: {REPO}")
@@ -1312,9 +1349,9 @@ def run_dashboard(build_only: bool = False):
             sl.clear_options()
             for g in all_groups(self.cfg):
                 s = self.stats.get(g.id)
-                label = Text(f"{g.label:<37}", style=AMBER if g.secret else "none")
-                if s is not None:
-                    label.append(f"{human(s.size):>9}", style="#6f7d94")
+                # Size first, so it is never pushed under the scroll bar by a long name.
+                label = Text(f"{human(s.size) if s is not None else '…':>9}  ", style="bold #e6ebf5")
+                label.append(g.label, style=AMBER if g.secret else "not bold #cdd6e4")
                 sl.add_option(Selection(label, g.id, g.id in self.cfg["groups"]))
             self.building = False
 
@@ -1375,6 +1412,62 @@ def run_dashboard(build_only: bool = False):
             self.query_one("#schedule", Button).label = "Remove schedule" if plist_path().exists() else "Schedule daily"
             self.fill_restore()
             self.fill_history()
+            self.fill_plan()
+
+        def plan_totals(self) -> tuple[list, int, int, int, int]:
+            """Selected sources that have been scanned, then files to store, their bytes, unchanged, to remove."""
+            sel = [g for g in all_groups(self.cfg) if g.id in self.cfg["groups"] and g.id in self.stats]
+            todo = sum(self.stats[g.id].new + self.stats[g.id].changed for g in sel)
+            size = sum(self.stats[g.id].pending for g in sel)
+            same = sum(self.stats[g.id].count for g in sel) - todo
+            gone = sum(self.stats[g.id].removed for g in sel)
+            return sel, todo, size, same, gone
+
+        def fill_plan(self) -> None:
+            """The "Next backup" panel: what the selected sources will add, source by source, then file by file."""
+            plan = self.query_one("#plan", RichLog)
+            plan.clear()
+            if not self.stats:
+                plan.write(Text("Scanning…", style="#98a4ba"))
+                return
+            sel, todo, size, same, gone = self.plan_totals()
+            if not sel:
+                plan.write(Text("No sources are ticked.", style=AMBER))
+                return
+            if not todo and not gone:
+                plan.write(Text("Everything ticked is already backed up.", style=f"bold {GREEN}"))
+                plan.write(Text(f"{same} files unchanged.", style="#98a4ba"))
+                return
+            head = Text(no_wrap=True)
+            head.append(f"{todo} file{'s' if todo != 1 else ''} to back up · {human(size)}", style="bold #e6ebf5")
+            head.append(f" · {same} unchanged", style="#98a4ba")
+            plan.write(head)
+            for g in sel:
+                s = self.stats[g.id]
+                if not (s.new or s.changed or s.removed):
+                    continue
+                parts = [f"{s.new} new"] if s.new else []
+                parts += [f"{s.changed} changed"] if s.changed else []
+                if s.removed:
+                    parts.append(f"{s.removed} deleted" + (" (kept)" if g.archive else ""))
+                line = Text(no_wrap=True)
+                line.append(f"{human(s.pending):>9}  ", style="bold #e6ebf5")
+                line.append(g.label, style=AMBER if g.secret else BLUE_LIGHT)
+                line.append("  " + ", ".join(parts), style="#98a4ba")
+                plan.write(line)
+            files = sorted((it for g in sel for it in self.stats[g.id].items), reverse=True)
+            if files:
+                plan.write(Text("Largest files in this backup", style="#98a4ba"))
+            room = max(16, (plan.size.width or 60) - 23)        # what is left for the path
+            for fsize, key, what in files[:PLAN_KEEP]:
+                line = Text(no_wrap=True)
+                line.append(f"{human(fsize):>9}  ", style="#e6ebf5")
+                line.append(f"{what:<8}", style=GREEN if what == "new" else AMBER)
+                line.append(key if len(key) <= room else "…" + key[-(room - 1):], style="#cdd6e4")
+                plan.write(line)
+            if todo > len(files[:PLAN_KEEP]):
+                plan.write(Text(f"…and {todo - len(files[:PLAN_KEEP])} smaller files", style="#98a4ba"))
+            plan.scroll_home(animate=False)
 
         def show_detail(self, gid: str) -> None:
             g = group_for(gid, self.cfg)
@@ -1454,26 +1547,35 @@ def run_dashboard(build_only: bool = False):
             self.push_screen(Passphrase(creating=not Vault.exists()), got)
 
         # ── actions ──
-        def action_rescan(self) -> None:
+        def action_rescan(self, quiet: bool = False) -> None:
             if self.busy:
                 return
-            self.query_one("#phase", Static).update("Scanning…")
-            self.query_one("#bar", ProgressBar).update(total=None)
+            if not quiet:
+                self.query_one("#phase", Static).update("Scanning…")
+                self.query_one("#bar", ProgressBar).update(total=None)
 
             def work():
-                stats = scan(self.cfg)
-                self.call_from_thread(self.scan_done, stats)
+                stats = scan(self.cfg, Engine(Reporter()).manifest().get("files", {}))
+                self.call_from_thread(self.scan_done, stats, quiet)
             self.run_worker(work, thread=True, group="scan", exclusive=True)
 
-        def scan_done(self, stats) -> None:
+        def scan_done(self, stats, quiet: bool = False) -> None:
             self.stats = stats
             self.fill_sources()
             self.refresh_side()
+            if quiet:
+                return
             self.query_one("#bar", ProgressBar).update(total=100, progress=0)
             self.query_one("#phase", Static).update("Ready")
             over = sum(1 for s in stats.values() if s.largest > 95 * 1024 * 1024)
             self.write_log(f"Scan complete: {sum(s.count for s in stats.values())} files, "
                            f"{human(sum(s.size for s in stats.values()))} across {len(stats)} sources.", "ok")
+            _sel, todo, size, same, gone = self.plan_totals()
+            if todo or gone:
+                self.write_log(f"Next backup: {todo} file{'s' if todo != 1 else ''} to store ({human(size)}), "
+                               f"{same} unchanged" + (f", {gone} deleted on this Mac." if gone else "."))
+            else:
+                self.write_log(f"Next backup: nothing new. All {same} ticked files are already backed up.")
             if over:
                 self.write_log("Some files are over GitHub's 100 MB limit; they will be sliced and compressed.")
             hl = self.query_one("#sources", SelectionList).highlighted
@@ -1545,6 +1647,7 @@ def run_dashboard(build_only: bool = False):
                 self.query_one(bid, Button).disabled = False
             self.query_one("#phase", Static).update("Ready")
             self.refresh_side()
+            self.action_rescan(quiet=True)          # the "Next backup" panel is out of date after any job
 
         @on(Button.Pressed)
         def pressed(self, event: Button.Pressed) -> None:

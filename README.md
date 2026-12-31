@@ -19,10 +19,10 @@ GUBBINS: **G**it **U**pload of **B**ot **B**rains, **I**nstructions, **N**otes &
 Why it matters: a working Claude setup is months of accumulated settings, skills, memory and conversation history, almost none of which sits inside a project folder, so a lost or replaced Mac takes all of it with it. GUBBINS puts the lot under version control in a form GitHub will accept, with large transcripts sliced and compressed and anything sensitive encrypted before it leaves the machine. It is useful for: moving to a new Mac, recovering from a wiped `~/.claude`, keeping transcripts after Claude clears them out, and seeing what changed in your setup over time.
 
 <p align="center">
-<img src="docs/screenshot.png" alt="The GUBBINS dashboard in a terminal window, after a backup of demo data" width="900">
+<img src="docs/screenshot.png" alt="The GUBBINS dashboard in a terminal window on first run, with demo data" width="900">
 </p>
 
-<p align="center"><sub>The dashboard after a first backup, before GitHub is connected. The sizes and paths shown are demo data.</sub></p>
+<p align="center"><sub>The dashboard on first run: the Next backup panel lists what is about to be stored. The sizes and paths shown are demo data.</sub></p>
 
 ## 🚀 Usage
 
@@ -32,7 +32,7 @@ You do not need to know git or the command line. Pick one of the two ways below;
 
 **The no-typing way: the app**
 
-1. Download `GUBBINS-1.0.0.dmg` from the [latest release](https://github.com/bellcheddar/GUBBINS/releases/latest) and double-click it.
+1. Download the `GUBBINS-….dmg` file from the [latest release](https://github.com/bellcheddar/GUBBINS/releases/latest) and double-click it.
 2. Drag **GUBBINS** onto the **Applications** folder shown beside it, then open GUBBINS from Applications.
 3. A Terminal window opens and sets everything up. On a brand-new Mac, a window may ask to install Apple's command line tools: click Install and wait.
 
@@ -67,7 +67,7 @@ To open GUBBINS again later, open the GUBBINS app, or open Terminal and type `gu
 | `gubbins` command | Adds a small launcher in `~/.local/bin`, and adds that folder to your `PATH` in `~/.zshrc` if it is not on it |
 | Start | Opens the dashboard |
 
-The app in the disk image is a small launcher that runs the same installer in Terminal. It is signed with a Developer ID and notarised by Apple. To build it yourself, run `packaging/build_dmg.sh`.
+The app in the disk image is a small launcher that runs the same installer in Terminal. It is signed with a Developer ID and notarised by Apple. To build it yourself, run `packaging/build_dmg.sh`. Versions are numbered 1.0, 1.1, 1.2 and so on: each successful build takes the next number and writes it back into `GUBBINS.py`.
 
 ### Commands
 
@@ -201,6 +201,7 @@ The repo is named after the backup folder, so the default is `GUBBINS-backup` un
 | Feature | What it does |
 |---|---|
 | Full-screen dashboard | Back up, Restore and History tabs, with a source checklist, live meters, a progress bar and an activity log |
+| Next backup preview | On start and after every rescan, a panel lists what the next backup will store: files new or changed per source, their size, and the largest files by name |
 | File selector | Add any extra file or folder inside your home folder to the backup |
 | Sliced transcripts | Transcripts and any file over 50 MB are cut into 64 MiB slices and zstd-compressed, so every piece stays under GitHub's 100 MB limit |
 | Incremental | Unchanged files and unchanged slices are skipped, so a daily run only stores what is new |
@@ -299,6 +300,7 @@ Done:
 - [x] One-line installer, and a `gubbins` command to reopen it
 - [x] Signed and notarised app in a disk image, for people who would rather not use Terminal
 - [x] The GitHub CLI is fetched on demand instead of being installed up front
+- [x] "Next backup" panel showing what will be stored before you press Back up now
 
 Still to add:
 
