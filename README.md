@@ -24,6 +24,80 @@ Why it matters: a working Claude setup is months of accumulated settings, skills
 
 <p align="center"><sub>The dashboard after a first backup, before GitHub is connected. The sizes and paths shown are demo data.</sub></p>
 
+## 🚀 Usage
+
+### Step by step, if this is all new to you
+
+You do not need to know git or the command line. Pick one of the two ways below; both end at the same dashboard.
+
+**The no-typing way: the app**
+
+1. Download `GUBBINS-1.0.0.dmg` from the [latest release](https://github.com/bellcheddar/GUBBINS/releases/latest) and double-click it.
+2. Drag **GUBBINS** onto the **Applications** folder shown beside it, then open GUBBINS from Applications.
+3. A Terminal window opens and sets everything up. On a brand-new Mac, a window may ask to install Apple's command line tools: click Install and wait.
+
+**The one-line way: Terminal**
+
+1. Press Command and Space together, type `Terminal` and press Return.
+2. Paste this line and press Return:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/bellcheddar/GUBBINS/main/install.sh | bash
+   ```
+
+Either way, the first run downloads what GUBBINS needs (no password is asked for), puts GUBBINS in a folder named `GUBBINS` in your home folder, and opens the dashboard.
+
+**Then, in the dashboard**
+
+1. **Make your first backup.** You can use the mouse. Leave the ticked sources as they are and click **Back up now**. The bar fills as it works and the Activity box says when it has finished. Your backup is now in a new folder, `GUBBINS-backup`, next to the GUBBINS folder.
+2. **Send the backup to GitHub**, so it survives if the Mac is lost. You need a free account from [github.com](https://github.com). Click **Connect GitHub** and follow the prompts: GUBBINS fetches GitHub's sign-in tool if it is missing, a short code appears, your browser opens, and you paste the code and approve. GUBBINS then creates a private storage space (a "repo") that only you can see, and uploads the backup.
+3. **Keep it up to date.** Click **Schedule daily** to back up every morning at 09:00 without doing anything.
+4. **Quit** by pressing `q`.
+
+To open GUBBINS again later, open the GUBBINS app, or open Terminal and type `gubbins`. Both also pick up the newest version. To get everything back on a new Mac, see the "Restore on a new Mac" section below.
+
+### What the installer does
+
+`install.sh` is short and readable. To read it before running it, download it and run `bash install.sh` instead of piping it. It does five things:
+
+| Step | What happens |
+|---|---|
+| git | Uses the git you have. On a new Mac it asks Apple's installer for the command line tools |
+| uv | Installs [uv](https://docs.astral.sh/uv/) into your home folder if it is missing |
+| GUBBINS | Downloads this repo to `~/GUBBINS`, or updates the copy already there |
+| `gubbins` command | Adds a small launcher in `~/.local/bin`, and adds that folder to your `PATH` in `~/.zshrc` if it is not on it |
+| Start | Opens the dashboard |
+
+The app in the disk image is a small launcher that runs the same installer in Terminal. It is signed with a Developer ID and notarised by Apple. To build it yourself, run `packaging/build_dmg.sh`.
+
+### Commands
+
+If you used the installer, type `gubbins` in place of `uv run GUBBINS.py`, from any folder. Otherwise run these from the app folder.
+
+```bash
+uv run GUBBINS.py                  # open the dashboard
+uv run GUBBINS.py --auto           # back up the saved selection, no interface
+uv run GUBBINS.py --list           # show every source with its size
+uv run GUBBINS.py --create-repo    # create the private backup repo on GitHub
+uv run GUBBINS.py --restore --yes  # restore everything in the backup repo onto this Mac
+uv run GUBBINS.py --repo PATH      # use another backup repo
+```
+
+| Option | What it does |
+|---|---|
+| (none) | Opens the dashboard |
+| `--auto` | Backs up the saved selection without the dashboard |
+| `--restore` | Restores from the backup repo without the dashboard |
+| `--repo PATH` | Uses another backup repo folder |
+| `--groups a,b` | Limits `--auto` or `--restore` to the listed source ids |
+| `--yes` | Does not ask before restoring |
+| `--no-push` | Commits but does not push |
+| `--list` | Shows every source with its file count and size |
+| `--create-repo` | Creates the private backup repo on GitHub, connects the backup folder to it and pushes any backups already made |
+| `--install-schedule` | Runs `--auto` every day at 09:00 |
+| `--remove-schedule` | Removes the daily schedule |
+
+Dashboard keys: `b` back up, `r` rescan, `a` add a folder, `q` quit.
+
 ## 🏗️ Architecture
 
 How a backup and a restore flow through the app:
@@ -147,80 +221,6 @@ The repo is named after the backup folder, so the default is `GUBBINS-backup` un
 | Python 3.11 or later | Supplied by uv if missing |
 
 Dependencies (installed automatically by uv): `textual`, `zstandard`, `cryptography`.
-
-## 🚀 Usage
-
-### Step by step, if this is all new to you
-
-You do not need to know git or the command line. Pick one of the two ways below; both end at the same dashboard.
-
-**The no-typing way: the app**
-
-1. Download `GUBBINS-1.0.0.dmg` from the [latest release](https://github.com/bellcheddar/GUBBINS/releases/latest) and double-click it.
-2. Drag **GUBBINS** onto the **Applications** folder shown beside it, then open GUBBINS from Applications.
-3. A Terminal window opens and sets everything up. On a brand-new Mac, a window may ask to install Apple's command line tools: click Install and wait.
-
-**The one-line way: Terminal**
-
-1. Press Command and Space together, type `Terminal` and press Return.
-2. Paste this line and press Return:
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/bellcheddar/GUBBINS/main/install.sh | bash
-   ```
-
-Either way, the first run downloads what GUBBINS needs (no password is asked for), puts GUBBINS in a folder named `GUBBINS` in your home folder, and opens the dashboard.
-
-**Then, in the dashboard**
-
-1. **Make your first backup.** You can use the mouse. Leave the ticked sources as they are and click **Back up now**. The bar fills as it works and the Activity box says when it has finished. Your backup is now in a new folder, `GUBBINS-backup`, next to the GUBBINS folder.
-2. **Send the backup to GitHub**, so it survives if the Mac is lost. You need a free account from [github.com](https://github.com). Click **Connect GitHub** and follow the prompts: GUBBINS fetches GitHub's sign-in tool if it is missing, a short code appears, your browser opens, and you paste the code and approve. GUBBINS then creates a private storage space (a "repo") that only you can see, and uploads the backup.
-3. **Keep it up to date.** Click **Schedule daily** to back up every morning at 09:00 without doing anything.
-4. **Quit** by pressing `q`.
-
-To open GUBBINS again later, open the GUBBINS app, or open Terminal and type `gubbins`. Both also pick up the newest version. To get everything back on a new Mac, see the "Restore on a new Mac" section below.
-
-### What the installer does
-
-`install.sh` is short and readable. To read it before running it, download it and run `bash install.sh` instead of piping it. It does five things:
-
-| Step | What happens |
-|---|---|
-| git | Uses the git you have. On a new Mac it asks Apple's installer for the command line tools |
-| uv | Installs [uv](https://docs.astral.sh/uv/) into your home folder if it is missing |
-| GUBBINS | Downloads this repo to `~/GUBBINS`, or updates the copy already there |
-| `gubbins` command | Adds a small launcher in `~/.local/bin`, and adds that folder to your `PATH` in `~/.zshrc` if it is not on it |
-| Start | Opens the dashboard |
-
-The app in the disk image is a small launcher that runs the same installer in Terminal. It is signed with a Developer ID and notarised by Apple. To build it yourself, run `packaging/build_dmg.sh`.
-
-### Commands
-
-If you used the installer, type `gubbins` in place of `uv run GUBBINS.py`, from any folder. Otherwise run these from the app folder.
-
-```bash
-uv run GUBBINS.py                  # open the dashboard
-uv run GUBBINS.py --auto           # back up the saved selection, no interface
-uv run GUBBINS.py --list           # show every source with its size
-uv run GUBBINS.py --create-repo    # create the private backup repo on GitHub
-uv run GUBBINS.py --restore --yes  # restore everything in the backup repo onto this Mac
-uv run GUBBINS.py --repo PATH      # use another backup repo
-```
-
-| Option | What it does |
-|---|---|
-| (none) | Opens the dashboard |
-| `--auto` | Backs up the saved selection without the dashboard |
-| `--restore` | Restores from the backup repo without the dashboard |
-| `--repo PATH` | Uses another backup repo folder |
-| `--groups a,b` | Limits `--auto` or `--restore` to the listed source ids |
-| `--yes` | Does not ask before restoring |
-| `--no-push` | Commits but does not push |
-| `--list` | Shows every source with its file count and size |
-| `--create-repo` | Creates the private backup repo on GitHub, connects the backup folder to it and pushes any backups already made |
-| `--install-schedule` | Runs `--auto` every day at 09:00 |
-| `--remove-schedule` | Removes the daily schedule |
-
-Dashboard keys: `b` back up, `r` rescan, `a` add a folder, `q` quit.
 
 ## 🗂️ Sources
 
