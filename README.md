@@ -18,6 +18,63 @@ GUBBINS: **G**it **U**pload of **B**ot **B**rains, **I**nstructions, **N**otes &
 
 Why it matters: a working Claude setup is months of accumulated settings, skills, memory and conversation history, almost none of which sits inside a project folder, so a lost or replaced Mac takes all of it with it. GUBBINS puts the lot under version control in a form GitHub will accept, with large transcripts sliced and compressed and anything sensitive encrypted before it leaves the machine. It is useful for: moving to a new Mac, recovering from a wiped `~/.claude`, keeping transcripts after Claude clears them out, and seeing what changed in your setup over time.
 
+<p align="center">
+<img src="docs/screenshot.png" alt="The GUBBINS dashboard in a terminal window, after a backup of demo data" width="900">
+</p>
+
+<p align="center"><sub>The dashboard after a first backup. The sizes and paths shown are demo data.</sub></p>
+
+## 🏗️ Architecture
+
+How a backup and a restore flow through the app:
+
+<p align="center">
+<img src="docs/architecture.svg" alt="Backup flow: sources on this Mac are scanned, stored as plain copies, compressed slices or encrypted files, committed to the separate backup repo and pushed to a private GitHub repo. Restore flow: the manifest is read, files are rebuilt, a safety copy is made and files are written back." width="900">
+</p>
+
+The whole app is one file, `GUBBINS.py`, laid out in this order:
+
+```text
+GUBBINS.py
+│
+├── constants ............ brand colours, paths, slice and batch sizes
+│   └── GROUPS             the nine built-in sources, plus extras
+│
+├── helpers
+│   ├── iter_files()       walk one source, skipping caches and .git
+│   └── scan()             file count and size of every source
+│
+├── encryption
+│   ├── Vault              scrypt key, AES-256-GCM encrypt and decrypt
+│   └── keychain_get/set   read and remember secrets in the macOS Keychain
+│
+├── reporter
+│   ├── Reporter           progress and log interface
+│   └── RichReporter       plain terminal output for --auto and --restore
+│
+├── engine
+│   └── Engine
+│       ├── store()        plain copy, slice + zstd, or encrypt
+│       ├── backup()       scan, store, update the manifest
+│       ├── commit()       commit in batches of 400 MB or less
+│       └── restore()      rebuild files, safety copy, write back
+│
+├── git and schedule
+│   ├── check_location()   backup repo must be separate from the app
+│   ├── remote_visibility()  private, public or unknown
+│   ├── push_all()         push one commit at a time, private remotes only
+│   ├── connect_github()   create the private backup repo with gh
+│   └── install_schedule() daily launchd job
+│
+├── dashboard
+│   └── run_dashboard()
+│       ├── Dashboard      Back up, Restore and History tabs
+│       └── Confirm, Passphrase, PickPath   dialogs
+│
+└── command line
+    └── main()             flags, then dashboard or a run with no interface
+```
+
 ## 🔒 Where backups go
 
 This repo holds the app only. Your backups go to a separate git repo, which must stay private.
@@ -148,6 +205,26 @@ Transcript folders are named after each project's full path, so they line up aga
 | Encryption | `cryptography`: AES-256-GCM, scrypt |
 | Storage | git, GitHub |
 | Scheduling | launchd |
+
+## ✅ To do
+
+Done:
+
+- [x] Full-screen dashboard with Back up, Restore and History tabs
+- [x] Transcripts and large files sliced and compressed to fit GitHub's limits
+- [x] Incremental runs that skip unchanged files and slices
+- [x] Opt-in encrypted backup of logins, tokens and keys
+- [x] Backups kept in a separate repo, with a check that its GitHub remote is private
+- [x] Daily scheduled run with launchd
+
+Still to add:
+
+- [ ] Restore a single file, or the state from an earlier backup, rather than the latest of everything
+- [ ] A verify command that checks every stored file against the manifest
+- [ ] A preview of what a restore would change before it runs
+- [ ] Change the passphrase without starting a new backup repo
+- [ ] Trim old transcript history when the backup repo nears GitHub's 5 GB guideline
+- [ ] Linux and Windows support (the Keychain and launchd parts are macOS only)
 
 ---
 

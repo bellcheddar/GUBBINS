@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 690" width="1100" height="690" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">GUBBINS architecture</title>
+  <desc id="d">Backup flow: sources on this Mac are scanned, then stored as plain copies, compressed slices or encrypted files, recorded in a manifest, committed in batches to a separate backup repo and pushed to a private GitHub repo. Restore flow: the manifest is read, files are rebuilt, anything about to be replaced is copied to a safety folder, and files are written back to this Mac.</desc>
+  <defs>
+    <linearGradient id="g" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" stop-color="#4a9fd4"/><stop offset=".35" stop-color="#1e73be"/><stop offset=".7" stop-color="#9b51e0"/><stop offset="1" stop-color="#00d084"/>
+    </linearGradient>
+    <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#00d084"/></marker>
+    <marker id="aa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#fcb900"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4a9fd4"/></marker>
+  </defs>
+
+  <rect width="1100" height="690" rx="16" fill="#0f1420"/>
+  <rect x="0" y="0" width="1100" height="6" rx="3" fill="url(#g)"/>
+
+  <text x="30" y="44" fill="#e6ebf5" font-size="22" font-weight="700">GUBBINS: how it works</text>
+  <g font-size="12" fill="#98a4ba">
+    <path d="M800 39h34" stroke="#00d084" stroke-width="2.5" marker-end="url(#ag)"/><text x="842" y="43">back up</text>
+    <path d="M912 39h34" stroke="#fcb900" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#aa)"/><text x="954" y="43">restore</text>
+  </g>
+
+  <!-- entry points -->
+  <g font-size="13" fill="#e6ebf5" text-anchor="middle">
+    <rect x="310" y="66" width="150" height="40" rx="20" fill="#16263d" stroke="#1e73be"/><text x="385" y="91">Dashboard (Textual)</text>
+    <rect x="475" y="66" width="150" height="40" rx="20" fill="#16263d" stroke="#1e73be"/><text x="550" y="91">Command line</text>
+    <rect x="640" y="66" width="150" height="40" rx="20" fill="#16263d" stroke="#1e73be"/><text x="715" y="91">launchd, daily 09:00</text>
+  </g>
+  <g stroke="#4a9fd4" stroke-width="2" fill="none">
+    <path d="M385 106v32" marker-end="url(#ab)"/><path d="M550 106v32" marker-end="url(#ab)"/><path d="M715 106v32" marker-end="url(#ab)"/>
+  </g>
+
+  <!-- this Mac -->
+  <rect x="30" y="146" width="220" height="330" rx="12" fill="#171e2e" stroke="#27324a"/>
+  <text x="46" y="172" fill="#4a9fd4" font-size="13" font-weight="700" letter-spacing="1">THIS MAC</text>
+  <g font-size="13">
+    <rect x="46" y="186" width="188" height="58" rx="8" fill="#1d2740"/><text x="58" y="210" fill="#e6ebf5" font-weight="600">~/.claude</text><text x="58" y="230" fill="#98a4ba" font-size="11.5">settings, skills, memory, transcripts</text>
+    <rect x="46" y="254" width="188" height="58" rx="8" fill="#1d2740"/><text x="58" y="278" fill="#e6ebf5" font-weight="600">Claude desktop app</text><text x="58" y="298" fill="#98a4ba" font-size="11.5">preferences, sessions</text>
+    <rect x="46" y="322" width="188" height="58" rx="8" fill="#1d2740" stroke="#9b51e0"/><text x="58" y="346" fill="#e6ebf5" font-weight="600">Logins, tokens, keys</text><text x="58" y="366" fill="#98a4ba" font-size="11.5">~/.claude.json, Keychain (opt-in)</text>
+    <rect x="46" y="390" width="188" height="58" rx="8" fill="#1d2740"/><text x="58" y="414" fill="#e6ebf5" font-weight="600">Extra folders</text><text x="58" y="434" fill="#98a4ba" font-size="11.5">anything you add yourself</text>
+  </g>
+
+  <!-- GUBBINS.py -->
+  <rect x="310" y="146" width="480" height="330" rx="12" fill="#171e2e" stroke="#1e73be" stroke-width="1.5"/>
+  <text x="326" y="172" fill="#4a9fd4" font-size="13" font-weight="700" letter-spacing="1">GUBBINS.py</text>
+
+  <rect x="326" y="252" width="104" height="118" rx="8" fill="#1d2740"/>
+  <text x="378" y="282" fill="#e6ebf5" font-size="14" font-weight="700" text-anchor="middle">1  Scan</text>
+  <g fill="#98a4ba" font-size="11.5" text-anchor="middle"><text x="378" y="306">walk each source</text><text x="378" y="324">skip unchanged</text><text x="378" y="342">(size + time)</text></g>
+
+  <text x="545" y="204" fill="#e6ebf5" font-size="14" font-weight="700" text-anchor="middle">2  Store</text>
+  <g font-size="13">
+    <rect x="470" y="216" width="150" height="62" rx="8" fill="#1d2740" stroke="#4a9fd4"/><text x="545" y="242" fill="#e6ebf5" font-weight="600" text-anchor="middle">Plain copy</text><text x="545" y="262" fill="#98a4ba" font-size="11.5" text-anchor="middle">small files</text>
+    <rect x="470" y="290" width="150" height="62" rx="8" fill="#1d2740" stroke="#00d084"/><text x="545" y="316" fill="#e6ebf5" font-weight="600" text-anchor="middle">Slice + compress</text><text x="545" y="336" fill="#98a4ba" font-size="11.5" text-anchor="middle">64 MiB slices, zstd</text>
+    <rect x="470" y="364" width="150" height="62" rx="8" fill="#1d2740" stroke="#9b51e0"/><text x="545" y="390" fill="#e6ebf5" font-weight="600" text-anchor="middle">Encrypt</text><text x="545" y="410" fill="#98a4ba" font-size="11.5" text-anchor="middle">AES-256-GCM, scrypt</text>
+  </g>
+
+  <rect x="660" y="252" width="114" height="118" rx="8" fill="#1d2740"/>
+  <text x="717" y="282" fill="#e6ebf5" font-size="14" font-weight="700" text-anchor="middle">3  Commit</text>
+  <g fill="#98a4ba" font-size="11.5" text-anchor="middle"><text x="717" y="306">update manifest</text><text x="717" y="324">batches of</text><text x="717" y="342">400 MB or less</text></g>
+
+  <text x="550" y="458" fill="#98a4ba" font-size="11.5" text-anchor="middle">Refuses to run if the backup repo is the app folder or its remote is public</text>
+
+  <!-- backup arrows -->
+  <g stroke="#00d084" stroke-width="2.5" fill="none">
+    <path d="M250 311h66" marker-end="url(#ag)"/>
+    <path d="M430 311h18M448 247v142M448 247h14M448 321h14M448 395h14" />
+    <path d="M448 247h16" marker-end="url(#ag)"/><path d="M448 321h16" marker-end="url(#ag)"/><path d="M448 395h16" marker-end="url(#ag)"/>
+    <path d="M620 247h20v148h-20M620 321h20M640 311h14" /><path d="M640 311h14" marker-end="url(#ag)"/>
+    <path d="M774 311h36v-90h34" marker-end="url(#ag)"/>
+    <path d="M960 296v52" marker-end="url(#ag)"/>
+  </g>
+
+  <!-- backup repo -->
+  <rect x="850" y="146" width="220" height="150" rx="12" fill="#171e2e" stroke="#27324a"/>
+  <text x="866" y="172" fill="#4a9fd4" font-size="13" font-weight="700" letter-spacing="1">GUBBINS-backup</text>
+  <g font-size="12" fill="#98a4ba">
+    <text x="866" y="196" fill="#e6ebf5" font-size="13" font-weight="600">Separate local git repo</text>
+    <text x="866" y="218">backup/claude, desktop, home</text>
+    <text x="866" y="237">*.partNNNN.zst   *.enc</text>
+    <text x="866" y="256">manifest.json, history.json</text>
+    <text x="866" y="275">vault.json (salt only)</text>
+  </g>
+
+  <rect x="850" y="354" width="220" height="122" rx="12" fill="#171e2e" stroke="#00d084"/>
+  <text x="866" y="380" fill="#00d084" font-size="13" font-weight="700" letter-spacing="1">GITHUB, PRIVATE</text>
+  <g font-size="12" fill="#98a4ba">
+    <text x="866" y="404" fill="#e6ebf5" font-size="13" font-weight="600">Pushed one commit at a time</text>
+    <text x="866" y="426">stays under the 2 GB push limit</text>
+    <text x="866" y="445">no push unless the remote</text>
+    <text x="866" y="462">is confirmed private</text>
+  </g>
+  <text x="972" y="328" fill="#98a4ba" font-size="11.5">git push</text>
+
+  <!-- restore lane -->
+  <rect x="30" y="520" width="1040" height="140" rx="12" fill="#171e2e" stroke="#27324a"/>
+  <text x="46" y="546" fill="#fcb900" font-size="13" font-weight="700" letter-spacing="1">RESTORE</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="810" y="562" width="230" height="74" rx="8" fill="#1d2740"/><text x="925" y="592" fill="#e6ebf5" font-weight="600">Read the manifest</text><text x="925" y="613" fill="#98a4ba" font-size="11.5">where every stored file belongs</text>
+    <rect x="555" y="562" width="215" height="74" rx="8" fill="#1d2740"/><text x="662" y="592" fill="#e6ebf5" font-weight="600">Rebuild each file</text><text x="662" y="613" fill="#98a4ba" font-size="11.5">join slices, decrypt, check SHA-256</text>
+    <rect x="300" y="562" width="215" height="74" rx="8" fill="#1d2740"/><text x="407" y="592" fill="#e6ebf5" font-weight="600">Safety copy</text><text x="407" y="613" fill="#98a4ba" font-size="11.5">~/.gubbins-restore-safety</text>
+    <rect x="60" y="562" width="200" height="74" rx="8" fill="#1d2740"/><text x="160" y="592" fill="#e6ebf5" font-weight="600">Write back</text><text x="160" y="613" fill="#98a4ba" font-size="11.5">to the original paths</text>
+  </g>
+  <g stroke="#fcb900" stroke-width="2.5" fill="none" stroke-dasharray="6 4">
+    <path d="M1085 221h-12" stroke-dasharray="none"/>
+    <path d="M1070 221h15v378h-39" marker-end="url(#aa)"/>
+    <path d="M810 599h-34" marker-end="url(#aa)"/>
+    <path d="M555 599h-34" marker-end="url(#aa)"/>
+    <path d="M300 599h-34" marker-end="url(#aa)"/>
+    <path d="M140 562v-80" marker-end="url(#aa)"/>
+  </g>
+</svg>
