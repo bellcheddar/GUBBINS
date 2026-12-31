@@ -824,6 +824,10 @@ def ensure_repo(rep: Reporter) -> None:
     (REPO / "backup").mkdir(parents=True, exist_ok=True)
 
 
+def remote_url_safe() -> str | None:
+    return remote_url() if (REPO / ".git").exists() else None
+
+
 def remote_url() -> str | None:
     r = git("remote", "get-url", "origin")
     return r.stdout.decode().strip() if r.returncode == 0 else None
@@ -856,20 +860,80 @@ def push_all(rep: Reporter) -> str:
     return f"pushed {len(shas)} commit{'s' if len(shas) != 1 else ''}"
 
 
+GH_INSTALL_HINT = ("The GitHub CLI (gh) is not installed. Install it with 'brew install gh' "
+                   "(or from https://cli.github.com), then try again.")
+
+
+def github_state() -> str:
+    """NO_GH, SIGNED_OUT or READY. Checked on this Mac only; nothing is sent to GitHub."""
+    if not shutil.which("gh"):
+        return "NO_GH"
+    try:
+        r = run(["gh", "auth", "token", "--hostname", "github.com"], timeout=15)
+    except subprocess.TimeoutExpired:
+        return "SIGNED_OUT"
+    return "READY" if r.returncode == 0 and r.stdout.strip() else "SIGNED_OUT"
+
+
+def github_login() -> bool:
+    """Run gh's own sign-in in this terminal (it opens the browser), then let git use that login."""
+    r = subprocess.run(["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"])
+    if r.returncode != 0 or github_state() != "READY":
+        return False
+    run(["gh", "auth", "setup-git", "--hostname", "github.com"], timeout=30)
+    return True
+
+
 def connect_github(rep: Reporter) -> bool:
+    """Create the private backup repo on GitHub (or connect to an existing private one) and push."""
     ensure_repo(rep)
     if remote_url():
-        rep.log(f"Already connected to {remote_url()}", "info")
-        return True
+        vis = remote_visibility()
+        rep.log(f"Already connected to {remote_url()} ({vis.lower()})", "info" if vis in ("PRIVATE", "LOCAL") else "err")
+        return vis in ("PRIVATE", "LOCAL")
     if not shutil.which("gh"):
-        rep.log("The GitHub CLI (gh) is not installed. Install it, or add a remote named origin by hand.", "err")
+        rep.log(GH_INSTALL_HINT, "err")
         return False
-    r = run(["gh", "repo", "create", REPO.name, "--private", "--source", ".", "--remote", "origin",
-             "--description", "Backup of Claude and Claude Code state"], cwd=REPO, timeout=120)
-    if r.returncode != 0:
-        rep.log("Could not create the GitHub repo: " + r.stderr.decode(errors="replace").strip()[:400], "err")
+    try:
+        who = run(["gh", "api", "user", "-q", ".login"], timeout=30)
+    except subprocess.TimeoutExpired:
+        who = None
+    owner = who.stdout.decode().strip() if who and who.returncode == 0 else ""
+    if not owner:
+        rep.log("The GitHub CLI is not signed in, or GitHub cannot be reached. Run 'gh auth login' "
+                "and try again.", "err")
         return False
-    rep.log(f"Created private GitHub repo and connected it: {remote_url()}", "ok")
+    slug = f"{owner}/{REPO.name}"
+    rep.status(f"Checking github.com/{slug}")
+    seen = run(["gh", "repo", "view", slug, "--json", "visibility,url", "-q", '.visibility + " " + .url'], timeout=30)
+    if seen.returncode == 0 and seen.stdout.strip():
+        vis, _, url = seen.stdout.decode().strip().partition(" ")
+        if vis.upper() != "PRIVATE":
+            rep.log(f"github.com/{slug} already exists and is {vis.lower()}. GUBBINS only backs up to a "
+                    "private repo: make it private, or use another backup folder name with --repo.", "err")
+            return False
+        r = git("remote", "add", "origin", url.rstrip("/") + ".git")
+        if r.returncode != 0:
+            rep.log("Could not add the remote: " + r.stderr.decode(errors="replace").strip()[:400], "err")
+            return False
+        rep.log(f"github.com/{slug} already exists and is private; connected to it.", "ok")
+    else:
+        rep.status(f"Creating github.com/{slug}")
+        r = run(["gh", "repo", "create", slug, "--private", "--source", ".", "--remote", "origin",
+                 "--description", "Backup of Claude and Claude Code state"], cwd=REPO, timeout=120)
+        if r.returncode != 0:
+            rep.log("Could not create the GitHub repo: " + r.stderr.decode(errors="replace").strip()[:400], "err")
+            return False
+        if remote_visibility() != "PRIVATE":
+            git("remote", "remove", "origin")
+            rep.log(f"Created github.com/{slug} but could not confirm it is private, so it was "
+                    "disconnected again. Check it on GitHub.", "err")
+            return False
+        rep.log(f"Created private GitHub repo and connected it: {remote_url()}", "ok")
+    if git("rev-parse", "--verify", "-q", "HEAD").returncode == 0:
+        rep.log("GitHub: " + push_all(rep), "info")
+    else:
+        rep.log("Nothing to push yet; the first backup will push.", "info")
     return True
 
 
@@ -1240,7 +1304,7 @@ def run_dashboard(build_only: bool = False):
             t.append("Last run   ", style="#98a4ba"); t.append(f"{man.get('updated', 'never')[:16].replace('T', ' ')}\n")
             t.append("GitHub     ", style="#98a4ba")
             url = remote_url() if (REPO / ".git").exists() else None
-            t.append(f"{url}\n" if url else "not connected\n", style="none" if url else AMBER)
+            t.append(f"{url}\n" if url else "not connected (press Connect GitHub)\n", style="none" if url else AMBER)
             t.append("Schedule   ", style="#98a4ba")
             t.append("daily at 09:00\n" if plist_path().exists() else "off\n")
             t.append("Encryption ", style="#98a4ba")
@@ -1388,6 +1452,22 @@ def run_dashboard(build_only: bool = False):
                 return
             self.start_job(lambda eng: eng.backup(dict(self.cfg), self.vault))
 
+        def github_sign_in(self) -> None:
+            with self.suspend():
+                ok = github_login()
+            if ok:
+                self.write_log("Signed in to GitHub.", "ok")
+                self.ask_create_repo()
+            else:
+                self.write_log("GitHub sign-in did not finish. Press Connect GitHub to try again.", "err")
+
+        def ask_create_repo(self) -> None:
+            self.push_screen(
+                Confirm("Connect GitHub", f"Create a private GitHub repo named '{REPO.name}' under your "
+                        "account (or connect to it, if it already exists and is private) and push any backups "
+                        "already made?", "Create private repo"),
+                lambda ok: ok and self.start_job(lambda eng: connect_github(eng.rep)))
+
         def start_job(self, job) -> None:
             self.busy = True
             for bid in ("#go", "#restore-go", "#github", "#schedule", "#rescan", "#add-extra"):
@@ -1419,14 +1499,21 @@ def run_dashboard(build_only: bool = False):
             elif bid == "add-extra":
                 self.action_add_extra()
             elif bid == "github":
-                if (REPO / ".git").exists() and remote_url():
+                if remote_url_safe():
                     self.write_log(f"Already connected to {remote_url()}")
                     return
-                self.push_screen(
-                    Confirm("Connect GitHub", f"Create a private GitHub repo named '{REPO.name}' under your "
-                            "account and connect the backup folder to it? Nothing is pushed until the next backup.",
-                            "Create private repo"),
-                    lambda ok: ok and self.start_job(lambda eng: connect_github(eng.rep)))
+                state = github_state()
+                if state == "NO_GH":
+                    self.write_log(GH_INSTALL_HINT, "err")
+                elif state == "SIGNED_OUT":
+                    self.push_screen(
+                        Confirm("Sign in to GitHub", "You are not signed in to GitHub on this Mac yet. GUBBINS "
+                                "will step aside while the GitHub CLI signs you in: it shows a one-time code "
+                                "and opens your browser. The dashboard comes back when it is done.",
+                                "Sign in"),
+                        lambda ok: ok and self.github_sign_in())
+                else:
+                    self.ask_create_repo()
             elif bid == "schedule":
                 if plist_path().exists():
                     remove_schedule(_AppReporter(self))
@@ -1496,6 +1583,8 @@ def main() -> int:
     ap.add_argument("--list", action="store_true", help="show every source with its size")
     ap.add_argument("--install-schedule", action="store_true", help="run --auto every day at 09:00")
     ap.add_argument("--remove-schedule", action="store_true")
+    ap.add_argument("--create-repo", action="store_true",
+                    help="create the private backup repo on GitHub and connect the backup folder to it")
     ap.add_argument("--repo", help="backup repo folder (default: GUBBINS-backup next to the app folder)")
     args = ap.parse_args()
 
@@ -1519,6 +1608,17 @@ def main() -> int:
             on = "x" if g.id in cfg["groups"] else " "
             print(f"[{on}] {g.id:<17} {s.count:>6} files {human(s.size):>10}   {g.label}")
         return 0
+    if args.create_repo:
+        if github_state() == "SIGNED_OUT" and sys.stdin.isatty() and not remote_url_safe():
+            print("You are not signed in to GitHub yet. Starting the GitHub sign-in; follow the prompts.")
+            if not github_login():
+                print("GitHub sign-in did not finish. Run 'gh auth login' yourself, then try again.")
+                return 1
+        try:
+            return 0 if connect_github(rep) else 1
+        except UnsafeRepo as ex:
+            rep.log(str(ex), "err")
+            return 2
     if args.install_schedule:
         return 0 if install_schedule(rep) else 1
     if args.remove_schedule:

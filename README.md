@@ -22,7 +22,7 @@ Why it matters: a working Claude setup is months of accumulated settings, skills
 <img src="docs/screenshot.png" alt="The GUBBINS dashboard in a terminal window, after a backup of demo data" width="900">
 </p>
 
-<p align="center"><sub>The dashboard after a first backup. The sizes and paths shown are demo data.</sub></p>
+<p align="center"><sub>The dashboard after a first backup, before GitHub is connected. The sizes and paths shown are demo data.</sub></p>
 
 ## 🏗️ Architecture
 
@@ -63,7 +63,9 @@ GUBBINS.py
 │   ├── check_location()   backup repo must be separate from the app
 │   ├── remote_visibility()  private, public or unknown
 │   ├── push_all()         push one commit at a time, private remotes only
-│   ├── connect_github()   create the private backup repo with gh
+│   ├── github_state()     is gh installed and signed in
+│   ├── github_login()     run the GitHub CLI sign-in
+│   ├── connect_github()   create or connect the private backup repo
 │   └── install_schedule() daily launchd job
 │
 ├── dashboard
@@ -83,13 +85,41 @@ This repo holds the app only. Your backups go to a separate git repo, which must
 |---|---|
 | Default backup repo | A folder named `GUBBINS-backup` next to the app folder |
 | Change it | `--repo PATH`, or the environment variable `GUBBINS_REPO` |
-| GitHub remote | The Connect GitHub button creates a private repo named after the backup folder |
+| GitHub remote | The Connect GitHub button, or `--create-repo`, creates a private repo named after the backup folder under your GitHub account and connects the backup folder to it. If a private repo of that name already exists, it connects to that instead |
 
 GUBBINS enforces the separation:
 
 - It refuses to run if the backup repo is the app folder, or sits inside it.
 - It refuses to back up if the backup repo's GitHub remote is public.
+- It refuses to connect to an existing GitHub repo that is not private.
 - It only pushes to a GitHub remote it can confirm is private. If it cannot check (for example, when offline), it commits locally and does not push.
+
+## 🐙 Create the backup repo on GitHub
+
+GUBBINS can create the private GitHub repo for your backups and connect the backup folder to it. You do this once.
+
+1. Install the GitHub CLI: `brew install gh` (or see [cli.github.com](https://cli.github.com)).
+2. Sign in to GitHub. Either run `gh auth login` yourself (choose GitHub.com, HTTPS and "Login with a web browser"), or skip this step: if you are not signed in, GUBBINS starts the same sign-in for you. The GitHub CLI shows a one-time code and opens your browser; paste the code there and approve.
+3. Create the repo, in either of two ways:
+   - In the dashboard, press **Connect GitHub** and confirm.
+   - From the command line, run `uv run GUBBINS.py --create-repo`.
+
+<table>
+<tr>
+<td><img src="docs/github-sign-in.png" alt="The Sign in to GitHub dialog" width="440"></td>
+<td><img src="docs/github-connect.png" alt="The Connect GitHub dialog" width="440"></td>
+</tr>
+</table>
+
+| Situation | What GUBBINS does |
+|---|---|
+| No repo of that name on your account | Creates it as private, connects the backup folder and pushes any backups already made |
+| A private repo of that name already exists | Connects to it instead |
+| A repo of that name exists but is not private | Refuses, and tells you to make it private or pick another folder name with `--repo` |
+| The GitHub CLI is missing | Tells you how to install it |
+| You are not signed in | Starts the GitHub sign-in, then carries on |
+
+The repo is named after the backup folder, so the default is `GUBBINS-backup` under your own account. GUBBINS never sees your GitHub password: the sign-in is handled by the GitHub CLI, which also sets git up to push with that login. Scheduled runs do not start a sign-in; they commit locally until you have connected.
 
 ## ✨ Features
 
@@ -112,7 +142,7 @@ GUBBINS enforces the separation:
 | macOS | Uses the macOS Keychain and launchd |
 | [uv](https://docs.astral.sh/uv/) | Runs the script and fetches its dependencies on first run |
 | git | The backup is an ordinary git repo |
-| GitHub CLI (`gh`) | Only needed for the Connect GitHub button |
+| GitHub CLI (`gh`) | Only needed to create the backup repo on GitHub; see the section above |
 | Python 3.11 or later | Supplied by uv if missing |
 
 Dependencies (installed automatically by uv): `textual`, `zstandard`, `cryptography`.
@@ -125,6 +155,7 @@ Run everything from the app folder.
 uv run GUBBINS.py                  # open the dashboard
 uv run GUBBINS.py --auto           # back up the saved selection, no interface
 uv run GUBBINS.py --list           # show every source with its size
+uv run GUBBINS.py --create-repo    # create the private backup repo on GitHub
 uv run GUBBINS.py --restore --yes  # restore everything in the backup repo onto this Mac
 uv run GUBBINS.py --repo PATH      # use another backup repo
 ```
@@ -139,6 +170,7 @@ uv run GUBBINS.py --repo PATH      # use another backup repo
 | `--yes` | Does not ask before restoring |
 | `--no-push` | Commits but does not push |
 | `--list` | Shows every source with its file count and size |
+| `--create-repo` | Creates the private backup repo on GitHub, connects the backup folder to it and pushes any backups already made |
 | `--install-schedule` | Runs `--auto` every day at 09:00 |
 | `--remove-schedule` | Removes the daily schedule |
 
@@ -216,6 +248,8 @@ Done:
 - [x] Opt-in encrypted backup of logins, tokens and keys
 - [x] Backups kept in a separate repo, with a check that its GitHub remote is private
 - [x] Daily scheduled run with launchd
+- [x] Create the private backup repo on GitHub from the dashboard or with `--create-repo`
+- [x] Guided GitHub sign-in for new users
 
 Still to add:
 
