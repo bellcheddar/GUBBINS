@@ -67,7 +67,7 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 # ───────────────────────────── constants ─────────────────────────────
 APP_NAME = "GUBBINS"
-VERSION = "1.2"               # major.minor; packaging/build_dmg.sh adds one to the minor on each build
+VERSION = "1.3"               # major.minor; packaging/build_dmg.sh adds one to the minor on each build
 TAGLINE = "Git Upload of Bot Brains, Instructions, Notes & Settings"
 BRAND_NAME = "Marc C. Deller, D.Phil."
 BRAND_SITES = ["marcdeller.com", "mdeller.com"]
@@ -1083,18 +1083,31 @@ def run_dashboard(build_only: bool = False):
 
     stops = [(0x4a, 0x9f, 0xd4), (0x1e, 0x73, 0xbe), (0x9b, 0x51, 0xe0), (0x00, 0xd0, 0x84), (0x4a, 0x9f, 0xd4)]
 
+    def shade(pos: float, phase: float) -> str:
+        """The banner gradient's colour at pos (0 to 1 across the banner), moved along by phase."""
+        t = (pos * 0.8 + phase) % 1.0 * (len(stops) - 1)
+        i, f = int(t), t - int(t)
+        a, b = stops[i], stops[min(i + 1, len(stops) - 1)]
+        rgb = tuple(int(a[k] + (b[k] - a[k]) * f) for k in range(3))
+        return f"#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}"
+
     def gradient(phase: float) -> Text:
         out = Text(justify="center")
         width = len(BANNER[0])
-        for row, line in enumerate(BANNER):
+        for line in BANNER:
             for x, ch in enumerate(line):
-                t = ((x / width) * 0.8 + phase) % 1.0 * (len(stops) - 1)
-                i, f = int(t), t - int(t)
-                a, b = stops[i], stops[min(i + 1, len(stops) - 1)]
-                rgb = tuple(int(a[k] + (b[k] - a[k]) * f) for k in range(3))
-                out.append(ch, style=f"bold #{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}")
+                out.append(ch, style=f"bold {shade(x / width, phase)}")
             out.append("\n")
-        out.append(TAGLINE, style="#98a4ba")
+        # The capitals of the tagline spell GUBBINS: each takes the colour of its letter in the
+        # banner above, so the two move together.
+        caps = sum(ch.isupper() for ch in TAGLINE)
+        seen = 0
+        for ch in TAGLINE:
+            if ch.isupper():
+                out.append(ch, style=f"bold {shade((seen + 0.5) / caps, phase)}")
+                seen += 1
+            else:
+                out.append(ch, style="#98a4ba")
         return out
 
     def meter(frac: float, width: int = 24, color: str = BLUE_LIGHT) -> Text:
