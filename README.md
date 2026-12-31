@@ -93,6 +93,7 @@ uv run GUBBINS.py --repo PATH      # use another backup repo
 | `--no-push` | Commits but does not push |
 | `--list` | Shows every source with its file count and size |
 | `--create-repo` | Creates the private backup repo on GitHub, connects the backup folder to it and pushes any backups already made |
+| `--repo-name NAME` | With `--create-repo`: the repo's name on GitHub (default: the backup folder's name) |
 | `--install-schedule` | Runs `--auto` every day at 09:00 |
 | `--remove-schedule` | Removes the daily schedule |
 
@@ -176,8 +177,8 @@ GUBBINS can create the private GitHub repo for your backups and connect the back
 1. Install the GitHub CLI. You can skip this: if it is missing, GUBBINS offers to download it (with Homebrew if you have it, otherwise GitHub's own release, checked against its published checksum). To do it yourself, run `brew install gh` or see [cli.github.com](https://cli.github.com).
 2. Sign in to GitHub. Either run `gh auth login` yourself (choose GitHub.com, HTTPS and "Login with a web browser"), or skip this step: if you are not signed in, GUBBINS starts the same sign-in for you. The GitHub CLI shows a one-time code and opens your browser; paste the code there and approve.
 3. Create the repo, in either of two ways:
-   - In the dashboard, press **Connect GitHub** and confirm.
-   - From the command line, run `uv run GUBBINS.py --create-repo`.
+   - In the dashboard, press **Connect GitHub**, keep or change the repo name, and confirm.
+   - From the command line, run `uv run GUBBINS.py --create-repo`, adding `--repo-name NAME` to choose the name.
 
 <table>
 <tr>
@@ -190,11 +191,11 @@ GUBBINS can create the private GitHub repo for your backups and connect the back
 |---|---|
 | No repo of that name on your account | Creates it as private, connects the backup folder and pushes any backups already made |
 | A private repo of that name already exists | Connects to it instead |
-| A repo of that name exists but is not private | Refuses, and tells you to make it private or pick another folder name with `--repo` |
+| A repo of that name exists but is not private | Refuses, and tells you to make it private or choose another name |
 | The GitHub CLI is missing | Offers to download it, then carries on when you press Connect GitHub again |
 | You are not signed in | Starts the GitHub sign-in, then carries on |
 
-The repo is named after the backup folder, so the default is `GUBBINS-backup` under your own account. GUBBINS never sees your GitHub password: the sign-in is handled by the GitHub CLI, which also sets git up to push with that login. Scheduled runs do not start a sign-in; they commit locally until you have connected.
+You choose the repo's name when you connect; the default is the backup folder's name, `GUBBINS-backup`, under your own account. If you back up more than one Mac, give each its own repo (for example `GUBBINS-backup-laptop`): two Macs pointed at the same repo cannot both push to it. GUBBINS never sees your GitHub password: the sign-in is handled by the GitHub CLI, which also sets git up to push with that login. Scheduled runs do not start a sign-in; they commit locally until you have connected.
 
 ## ✨ Features
 
@@ -301,6 +302,8 @@ Done:
 - [x] Signed and notarised app in a disk image, for people who would rather not use Terminal
 - [x] The GitHub CLI is fetched on demand instead of being installed up front
 - [x] "Next backup" panel showing what will be stored before you press Back up now
+- [x] Choose the backup repo's name on GitHub, so each Mac can have its own
+- [x] All five action buttons on one row
 
 Still to add:
 

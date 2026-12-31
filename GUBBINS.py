@@ -67,7 +67,7 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 # ───────────────────────────── constants ─────────────────────────────
 APP_NAME = "GUBBINS"
-VERSION = "1.3"               # major.minor; packaging/build_dmg.sh adds one to the minor on each build
+VERSION = "1.4"               # major.minor; packaging/build_dmg.sh adds one to the minor on each build
 TAGLINE = "Git Upload of Bot Brains, Instructions, Notes & Settings"
 BRAND_NAME = "Marc C. Deller, D.Phil."
 BRAND_SITES = ["marcdeller.com", "mdeller.com"]
@@ -970,8 +970,34 @@ def github_login() -> bool:
     return True
 
 
-def connect_github(rep: Reporter) -> bool:
-    """Create the private backup repo on GitHub (or connect to an existing private one) and push."""
+REPO_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+
+
+def repo_name_problem(name: str) -> str | None:
+    """Why GitHub would not take this repo name, or None if it is fine."""
+    if not REPO_NAME_RE.match(name) or name in (".", "..") or name.endswith(".git"):
+        return "Use letters, numbers, dots, hyphens and underscores only (no spaces), 100 characters at most."
+    return None
+
+
+def suggested_repo_name() -> str:
+    """The backup folder's name; this Mac's name is offered as a suffix in the dialog's hint."""
+    return REPO.name if not repo_name_problem(REPO.name) else "GUBBINS-backup"
+
+
+def machine_slug() -> str:
+    host = re.sub(r"[^A-Za-z0-9]+", "-", socket.gethostname().split(".")[0]).strip("-").lower()
+    return host or "mac"
+
+
+def connect_github(rep: Reporter, name: str | None = None) -> bool:
+    """Create the private backup repo on GitHub (or connect to an existing private one) and push.
+    name is the repo's name on GitHub; it defaults to the backup folder's name."""
+    name = name or suggested_repo_name()
+    bad = repo_name_problem(name)
+    if bad:
+        rep.log(f"'{name}' cannot be used as a GitHub repo name. {bad}", "err")
+        return False
     ensure_repo(rep)
     if remote_url():
         vis = remote_visibility()
@@ -989,14 +1015,14 @@ def connect_github(rep: Reporter) -> bool:
         rep.log("The GitHub CLI is not signed in, or GitHub cannot be reached. Run 'gh auth login' "
                 "and try again.", "err")
         return False
-    slug = f"{owner}/{REPO.name}"
+    slug = f"{owner}/{name}"
     rep.status(f"Checking github.com/{slug}")
     seen = run(["gh", "repo", "view", slug, "--json", "visibility,url", "-q", '.visibility + " " + .url'], timeout=30)
     if seen.returncode == 0 and seen.stdout.strip():
         vis, _, url = seen.stdout.decode().strip().partition(" ")
         if vis.upper() != "PRIVATE":
             rep.log(f"github.com/{slug} already exists and is {vis.lower()}. GUBBINS only backs up to a "
-                    "private repo: make it private, or use another backup folder name with --repo.", "err")
+                    "private repo: make it private, or choose another repo name.", "err")
             return False
         r = git("remote", "add", "origin", url.rstrip("/") + ".git")
         if r.returncode != 0:
@@ -1175,6 +1201,44 @@ def run_dashboard(build_only: bool = False):
                 return
             self.dismiss((p1, self.query_one("#pp-remember", Checkbox).value))
 
+    class RepoName(ModalScreen[str | None]):
+        """Connect GitHub: choose the backup repo's name, then create it."""
+
+        def compose(self) -> ComposeResult:
+            with Vertical(classes="dialog"):
+                yield Label("Connect GitHub", classes="dialog-title")
+                yield Static("GUBBINS will create a private GitHub repo with this name under your account "
+                             "(or connect to it, if it already exists and is private) and push any backups "
+                             "already made.")
+                yield Input(value=suggested_repo_name(), placeholder="Repo name", id="rn-name")
+                yield Static(f"Backing up more than one Mac? Give each its own repo, for example "
+                             f"{suggested_repo_name()}-{machine_slug()}.", id="rn-hint")
+                yield Static("", id="rn-error")
+                with Horizontal(classes="row"):
+                    yield Button("Create private repo", variant="primary", id="rn-ok")
+                    yield Button("Cancel", id="rn-cancel")
+
+        def finish(self) -> None:
+            name = self.query_one("#rn-name", Input).value.strip()
+            bad = repo_name_problem(name)
+            if bad:
+                self.query_one("#rn-error", Static).update(f"[red]{bad}[/]")
+                return
+            self.dismiss(name)
+
+        @on(Input.Submitted)
+        def submitted(self, event: Input.Submitted) -> None:
+            event.stop()
+            self.finish()
+
+        @on(Button.Pressed)
+        def pressed(self, event: Button.Pressed) -> None:
+            event.stop()
+            if event.button.id == "rn-cancel":
+                self.dismiss(None)
+            else:
+                self.finish()
+
     class PickPath(ModalScreen[Path | None]):
         def compose(self) -> ComposeResult:
             with Vertical(classes="dialog tall"):
@@ -1262,7 +1326,11 @@ def run_dashboard(build_only: bool = False):
         .dialog.tall {{ height: 80%; }}
         .dialog Input {{ margin-top: 1; }}
         .dialog-title {{ text-style: bold; color: {BLUE_LIGHT}; margin-bottom: 1; }}
-        Confirm, Passphrase, PickPath {{ align: center middle; }}
+        Confirm, Passphrase, PickPath, RepoName {{ align: center middle; }}
+        #rn-hint {{ color: #98a4ba; margin-top: 1; }}
+        #actions {{ height: 3; margin-top: 1; }}
+        #actions Button {{ width: auto; min-width: 0; margin-right: 1; }}
+        #actions-gap {{ width: 1fr; }}
         #pick-tree {{ height: 1fr; margin-top: 1; border: round #33405c; }}
         """
         BINDINGS = [("b", "backup", "Back up"), ("r", "rescan", "Rescan"), ("a", "add_extra", "Add folder"),
@@ -1294,18 +1362,19 @@ def run_dashboard(build_only: bool = False):
                     with Horizontal(id="bk"):
                         with Vertical(id="left"):
                             yield SelectionList(id="sources")
-                            with Horizontal(classes="row"):
-                                yield Button("Add folder…", id="add-extra")
-                                yield Button("Rescan", id="rescan")
                         with Vertical(id="right"):
                             yield Static("Scanning your Claude folders…", id="detail")
                             yield Static("", id="stats")
                             yield Static("Ready", id="phase")
                             yield ProgressBar(id="bar", show_eta=True)
-                            with Horizontal(classes="row"):
-                                yield Button("Back up now", variant="primary", id="go")
-                                yield Button("Connect GitHub", id="github")
-                                yield Button("Schedule daily", id="schedule")
+                    # One row for every action, outside the two panels so nothing can scroll over it.
+                    with Horizontal(id="actions"):
+                        yield Button("Add folder…", id="add-extra")
+                        yield Button("Rescan", id="rescan")
+                        yield Static("", id="actions-gap")
+                        yield Button("Back up now", variant="primary", id="go")
+                        yield Button("Connect GitHub", id="github")
+                        yield Button("Schedule daily", id="schedule")
                 with TabPane("Restore", id="tab-restore"):
                     yield SelectionList(id="restore-list")
                     yield Static("", id="restore-info")
@@ -1635,10 +1704,8 @@ def run_dashboard(build_only: bool = False):
 
         def ask_create_repo(self) -> None:
             self.push_screen(
-                Confirm("Connect GitHub", f"Create a private GitHub repo named '{REPO.name}' under your "
-                        "account (or connect to it, if it already exists and is private) and push any backups "
-                        "already made?", "Create private repo"),
-                lambda ok: ok and self.start_job(lambda eng: connect_github(eng.rep)))
+                RepoName(),
+                lambda name: name and self.start_job(lambda eng: connect_github(eng.rep, name)))
 
         def start_job(self, job) -> None:
             self.busy = True
@@ -1766,6 +1833,8 @@ def main() -> int:
     ap.add_argument("--remove-schedule", action="store_true")
     ap.add_argument("--create-repo", action="store_true",
                     help="create the private backup repo on GitHub and connect the backup folder to it")
+    ap.add_argument("--repo-name", metavar="NAME",
+                    help="with --create-repo: the repo's name on GitHub (default: the backup folder's name)")
     ap.add_argument("--repo", help="backup repo folder (default: GUBBINS-backup next to the app folder)")
     args = ap.parse_args()
 
@@ -1798,7 +1867,7 @@ def main() -> int:
                 print("GitHub sign-in did not finish. Run 'gh auth login' yourself, then try again.")
                 return 1
         try:
-            return 0 if connect_github(rep) else 1
+            return 0 if connect_github(rep, args.repo_name) else 1
         except UnsafeRepo as ex:
             rep.log(str(ex), "err")
             return 2
