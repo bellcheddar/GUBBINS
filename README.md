@@ -149,6 +149,39 @@ Dependencies (installed automatically by uv): `textual`, `zstandard`, `cryptogra
 
 ## 🚀 Usage
 
+### Step by step, if this is all new to you
+
+You do not need to know git or the command line. You will copy a few lines into the Terminal app, one at a time, and press Return after each.
+
+1. **Open Terminal.** Press Command and Space together, type `Terminal` and press Return. A window with a text prompt opens.
+2. **Install Homebrew**, a free tool that installs other tools. Paste this line and press Return. It asks for your Mac password (nothing shows as you type; that is normal) and takes a few minutes.
+   ```bash
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   ```
+   When it finishes it may print two or three lines under "Next steps". If it does, copy and run those too.
+3. **Install the three tools GUBBINS needs.**
+   ```bash
+   brew install uv git gh
+   ```
+4. **Download GUBBINS** into your Documents folder.
+   ```bash
+   cd ~/Documents
+   git clone https://github.com/bellcheddar/GUBBINS.git
+   ```
+5. **Start it.** The first start takes a little longer while it fetches what it needs.
+   ```bash
+   cd ~/Documents/GUBBINS
+   uv run GUBBINS.py
+   ```
+6. **Make your first backup.** A full-screen dashboard opens, and you can use the mouse in it. Leave the ticked sources as they are and click **Back up now**. The bar fills as it works and the Activity box says when it has finished. Your backup is now in a new folder, `GUBBINS-backup`, next to the GUBBINS folder.
+7. **Send the backup to GitHub**, so it survives if the Mac is lost. You need a free account from [github.com](https://github.com). Click **Connect GitHub** and follow the prompts: a short code appears, your browser opens, and you paste the code and approve. GUBBINS then creates a private storage space (a "repo") that only you can see, and uploads the backup.
+8. **Keep it up to date.** Click **Schedule daily** to back up every morning at 09:00 without doing anything.
+9. **Quit** by pressing `q`.
+
+To open GUBBINS again later, open Terminal and repeat step 5. To get everything back on a new Mac, see the "Restore on a new Mac" section below.
+
+### Commands
+
 Run everything from the app folder.
 
 ```bash
