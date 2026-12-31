@@ -63,6 +63,7 @@ GUBBINS.py
 │   ├── check_location()   backup repo must be separate from the app
 │   ├── remote_visibility()  private, public or unknown
 │   ├── push_all()         push one commit at a time, private remotes only
+│   ├── install_gh()       fetch the GitHub CLI when it is missing
 │   ├── github_state()     is gh installed and signed in
 │   ├── github_login()     run the GitHub CLI sign-in
 │   ├── connect_github()   create or connect the private backup repo
@@ -98,7 +99,7 @@ GUBBINS enforces the separation:
 
 GUBBINS can create the private GitHub repo for your backups and connect the backup folder to it. You do this once.
 
-1. Install the GitHub CLI: `brew install gh` (or see [cli.github.com](https://cli.github.com)).
+1. Install the GitHub CLI. You can skip this: if it is missing, GUBBINS offers to download it (with Homebrew if you have it, otherwise GitHub's own release, checked against its published checksum). To do it yourself, run `brew install gh` or see [cli.github.com](https://cli.github.com).
 2. Sign in to GitHub. Either run `gh auth login` yourself (choose GitHub.com, HTTPS and "Login with a web browser"), or skip this step: if you are not signed in, GUBBINS starts the same sign-in for you. The GitHub CLI shows a one-time code and opens your browser; paste the code there and approve.
 3. Create the repo, in either of two ways:
    - In the dashboard, press **Connect GitHub** and confirm.
@@ -116,7 +117,7 @@ GUBBINS can create the private GitHub repo for your backups and connect the back
 | No repo of that name on your account | Creates it as private, connects the backup folder and pushes any backups already made |
 | A private repo of that name already exists | Connects to it instead |
 | A repo of that name exists but is not private | Refuses, and tells you to make it private or pick another folder name with `--repo` |
-| The GitHub CLI is missing | Tells you how to install it |
+| The GitHub CLI is missing | Offers to download it, then carries on when you press Connect GitHub again |
 | You are not signed in | Starts the GitHub sign-in, then carries on |
 
 The repo is named after the backup folder, so the default is `GUBBINS-backup` under your own account. GUBBINS never sees your GitHub password: the sign-in is handled by the GitHub CLI, which also sets git up to push with that login. Scheduled runs do not start a sign-in; they commit locally until you have connected.
@@ -142,7 +143,7 @@ The repo is named after the backup folder, so the default is `GUBBINS-backup` un
 | macOS | Uses the macOS Keychain and launchd |
 | [uv](https://docs.astral.sh/uv/) | Runs the script and fetches its dependencies on first run |
 | git | The backup is an ordinary git repo |
-| GitHub CLI (`gh`) | Only needed to create the backup repo on GitHub; see the section above |
+| GitHub CLI (`gh`) | Only needed to create the backup repo on GitHub. GUBBINS offers to fetch it when you press Connect GitHub |
 | Python 3.11 or later | Supplied by uv if missing |
 
 Dependencies (installed automatically by uv): `textual`, `zstandard`, `cryptography`.
@@ -151,38 +152,50 @@ Dependencies (installed automatically by uv): `textual`, `zstandard`, `cryptogra
 
 ### Step by step, if this is all new to you
 
-You do not need to know git or the command line. You will copy a few lines into the Terminal app, one at a time, and press Return after each.
+You do not need to know git or the command line. Pick one of the two ways below; both end at the same dashboard.
 
-1. **Open Terminal.** Press Command and Space together, type `Terminal` and press Return. A window with a text prompt opens.
-2. **Install Homebrew**, a free tool that installs other tools. Paste this line and press Return. It asks for your Mac password (nothing shows as you type; that is normal) and takes a few minutes.
-   ```bash
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-   ```
-   When it finishes it may print two or three lines under "Next steps". If it does, copy and run those too.
-3. **Install the three tools GUBBINS needs.**
-   ```bash
-   brew install uv git gh
-   ```
-4. **Download GUBBINS** into your Documents folder.
-   ```bash
-   cd ~/Documents
-   git clone https://github.com/bellcheddar/GUBBINS.git
-   ```
-5. **Start it.** The first start takes a little longer while it fetches what it needs.
-   ```bash
-   cd ~/Documents/GUBBINS
-   uv run GUBBINS.py
-   ```
-6. **Make your first backup.** A full-screen dashboard opens, and you can use the mouse in it. Leave the ticked sources as they are and click **Back up now**. The bar fills as it works and the Activity box says when it has finished. Your backup is now in a new folder, `GUBBINS-backup`, next to the GUBBINS folder.
-7. **Send the backup to GitHub**, so it survives if the Mac is lost. You need a free account from [github.com](https://github.com). Click **Connect GitHub** and follow the prompts: a short code appears, your browser opens, and you paste the code and approve. GUBBINS then creates a private storage space (a "repo") that only you can see, and uploads the backup.
-8. **Keep it up to date.** Click **Schedule daily** to back up every morning at 09:00 without doing anything.
-9. **Quit** by pressing `q`.
+**The no-typing way: the app**
 
-To open GUBBINS again later, open Terminal and repeat step 5. To get everything back on a new Mac, see the "Restore on a new Mac" section below.
+1. Download `GUBBINS-1.0.0.dmg` from the [latest release](https://github.com/bellcheddar/GUBBINS/releases/latest) and double-click it.
+2. Drag **GUBBINS** onto the **Applications** folder shown beside it, then open GUBBINS from Applications.
+3. A Terminal window opens and sets everything up. On a brand-new Mac, a window may ask to install Apple's command line tools: click Install and wait.
+
+**The one-line way: Terminal**
+
+1. Press Command and Space together, type `Terminal` and press Return.
+2. Paste this line and press Return:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/bellcheddar/GUBBINS/main/install.sh | bash
+   ```
+
+Either way, the first run downloads what GUBBINS needs (no password is asked for), puts GUBBINS in a folder named `GUBBINS` in your home folder, and opens the dashboard.
+
+**Then, in the dashboard**
+
+1. **Make your first backup.** You can use the mouse. Leave the ticked sources as they are and click **Back up now**. The bar fills as it works and the Activity box says when it has finished. Your backup is now in a new folder, `GUBBINS-backup`, next to the GUBBINS folder.
+2. **Send the backup to GitHub**, so it survives if the Mac is lost. You need a free account from [github.com](https://github.com). Click **Connect GitHub** and follow the prompts: GUBBINS fetches GitHub's sign-in tool if it is missing, a short code appears, your browser opens, and you paste the code and approve. GUBBINS then creates a private storage space (a "repo") that only you can see, and uploads the backup.
+3. **Keep it up to date.** Click **Schedule daily** to back up every morning at 09:00 without doing anything.
+4. **Quit** by pressing `q`.
+
+To open GUBBINS again later, open the GUBBINS app, or open Terminal and type `gubbins`. Both also pick up the newest version. To get everything back on a new Mac, see the "Restore on a new Mac" section below.
+
+### What the installer does
+
+`install.sh` is short and readable. To read it before running it, download it and run `bash install.sh` instead of piping it. It does five things:
+
+| Step | What happens |
+|---|---|
+| git | Uses the git you have. On a new Mac it asks Apple's installer for the command line tools |
+| uv | Installs [uv](https://docs.astral.sh/uv/) into your home folder if it is missing |
+| GUBBINS | Downloads this repo to `~/GUBBINS`, or updates the copy already there |
+| `gubbins` command | Adds a small launcher in `~/.local/bin`, and adds that folder to your `PATH` in `~/.zshrc` if it is not on it |
+| Start | Opens the dashboard |
+
+The app in the disk image is a small launcher that runs the same installer in Terminal. It is signed with a Developer ID and notarised by Apple. To build it yourself, run `packaging/build_dmg.sh`.
 
 ### Commands
 
-Run everything from the app folder.
+If you used the installer, type `gubbins` in place of `uv run GUBBINS.py`, from any folder. Otherwise run these from the app folder.
 
 ```bash
 uv run GUBBINS.py                  # open the dashboard
@@ -254,9 +267,9 @@ Ticking "Logins, tokens and keys" asks for a passphrase. Files in that source ar
 
 ## ♻️ Restore on a new Mac
 
-1. Install git, uv and Claude Code, then clone this repo and clone your backup repo next to it as `GUBBINS-backup`.
+1. Install Claude Code, then install GUBBINS with the app or the one-line installer above. Quit the dashboard, then clone your backup repo next to the GUBBINS folder as `GUBBINS-backup` (with the installer's default location: `git clone <your backup repo URL> ~/GUBBINS-backup`).
 2. Quit Claude and Claude Code; they rewrite some of these files while running.
-3. In the app folder run `uv run GUBBINS.py`, open the Restore tab and pick what to bring back.
+3. Open GUBBINS, go to the Restore tab and pick what to bring back.
 4. Enter your passphrase if you are restoring logins.
 
 Transcript folders are named after each project's full path, so they line up again only if the projects sit at the same paths (same user name and folders) on the new machine.
@@ -283,6 +296,9 @@ Done:
 - [x] Daily scheduled run with launchd
 - [x] Create the private backup repo on GitHub from the dashboard or with `--create-repo`
 - [x] Guided GitHub sign-in for new users
+- [x] One-line installer, and a `gubbins` command to reopen it
+- [x] Signed and notarised app in a disk image, for people who would rather not use Terminal
+- [x] The GitHub CLI is fetched on demand instead of being installed up front
 
 Still to add:
 

@@ -67,6 +67,7 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 # ───────────────────────────── constants ─────────────────────────────
 APP_NAME = "GUBBINS"
+VERSION = "1.0.0"
 TAGLINE = "Git Upload of Bot Brains, Instructions, Notes & Settings"
 BRAND_NAME = "Marc C. Deller, D.Phil."
 BRAND_SITES = ["marcdeller.com", "mdeller.com"]
@@ -82,6 +83,10 @@ ROOTS = {
 }
 APP_DIR = Path(__file__).resolve().parent
 REPO = Path(os.environ.get("GUBBINS_REPO") or APP_DIR.parent / "GUBBINS-backup").expanduser().resolve()
+# Tools GUBBINS fetches for itself (the GitHub CLI) live here. It goes last on PATH, so a copy
+# you installed yourself always wins.
+TOOLS_DIR = Path(os.environ.get("GUBBINS_TOOLS") or Path.home() / ".local" / "share" / "gubbins" / "bin")
+os.environ["PATH"] = os.pathsep.join(filter(None, [os.environ.get("PATH", ""), str(TOOLS_DIR)]))
 CHUNK = 64 * 1024 * 1024          # raw slice size before compression
 BIG = 50 * 1024 * 1024            # files above this are always sliced
 BATCH = 400 * 1024 * 1024         # most new data per commit (GitHub rejects pushes over 2 GB)
@@ -860,8 +865,60 @@ def push_all(rep: Reporter) -> str:
     return f"pushed {len(shas)} commit{'s' if len(shas) != 1 else ''}"
 
 
-GH_INSTALL_HINT = ("The GitHub CLI (gh) is not installed. Install it with 'brew install gh' "
-                   "(or from https://cli.github.com), then try again.")
+GH_INSTALL_HINT = "The GitHub CLI (gh) is not installed."
+GH_RELEASE_API = "https://api.github.com/repos/cli/cli/releases/latest"
+
+
+def _fetch(url: str, timeout: float = 300) -> bytes:
+    r = run(["curl", "-fsSL", "--retry", "2", url], timeout=timeout)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.decode(errors="replace").strip()[:200] or "download failed")
+    return r.stdout
+
+
+def install_gh(rep: Reporter) -> bool:
+    """Get the GitHub CLI: with Homebrew if it is there, otherwise GitHub's own release, checked
+    against its published SHA-256 and kept in GUBBINS's own tools folder."""
+    if shutil.which("gh"):
+        return True
+    if shutil.which("brew"):
+        rep.status("Installing the GitHub CLI with Homebrew")
+        try:
+            ok = run(["brew", "install", "gh"], timeout=900).returncode == 0
+        except subprocess.TimeoutExpired:
+            ok = False
+        if ok and shutil.which("gh"):
+            rep.log("Installed the GitHub CLI with Homebrew.", "ok")
+            return True
+    import io
+    import platform
+    import zipfile
+    rep.status("Downloading the GitHub CLI")
+    try:
+        arch = "arm64" if platform.machine() == "arm64" else "amd64"
+        assets = {a["name"]: a["browser_download_url"] for a in json.loads(_fetch(GH_RELEASE_API, 60))["assets"]}
+        name = next(n for n in assets if n.endswith(f"_macOS_{arch}.zip"))
+        sums = _fetch(next(u for n, u in assets.items() if n.endswith("_checksums.txt")), 60).decode()
+        want = next(line.split()[0] for line in sums.splitlines() if line.strip().endswith(name))
+        blob = _fetch(assets[name])
+        if hashlib.sha256(blob).hexdigest() != want:
+            rep.log("The GitHub CLI download did not match its published checksum, so it was thrown away.", "err")
+            return False
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            data = z.read(next(m for m in z.namelist() if m.endswith("/bin/gh")))
+        TOOLS_DIR.mkdir(parents=True, exist_ok=True)
+        dest = TOOLS_DIR / "gh"
+        dest.write_bytes(data)
+        dest.chmod(0o755)
+        if run([str(dest), "--version"], timeout=30).returncode != 0:
+            dest.unlink()
+            raise RuntimeError("the downloaded program would not start")
+    except (RuntimeError, StopIteration, KeyError, ValueError, OSError, subprocess.TimeoutExpired) as ex:
+        rep.log(f"Could not install the GitHub CLI ({ex}). Install it yourself from https://cli.github.com, "
+                "then try again.", "err")
+        return False
+    rep.log(f"Installed the GitHub CLI ({name}) in {TOOLS_DIR}", "ok")
+    return True
 
 
 def github_state() -> str:
@@ -1504,7 +1561,14 @@ def run_dashboard(build_only: bool = False):
                     return
                 state = github_state()
                 if state == "NO_GH":
-                    self.write_log(GH_INSTALL_HINT, "err")
+                    def install(eng):
+                        if install_gh(eng.rep):
+                            eng.rep.log("Press Connect GitHub again to carry on.", "info")
+                    self.push_screen(
+                        Confirm("Install the GitHub CLI", "Connecting to GitHub needs GitHub's own command "
+                                "line tool, which is not on this Mac yet. GUBBINS can download it now "
+                                "(about 15 MB) and keep it in its own folder.", "Install"),
+                        lambda ok: ok and self.start_job(install))
                 elif state == "SIGNED_OUT":
                     self.push_screen(
                         Confirm("Sign in to GitHub", "You are not signed in to GitHub on this Mac yet. GUBBINS "
@@ -1575,6 +1639,7 @@ def headless_vault(cfg: dict, rep: Reporter, need: bool) -> Vault | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(prog="GUBBINS", description="Back up and restore Claude and Claude Code state with git.")
+    ap.add_argument("--version", action="version", version=f"GUBBINS {VERSION}")
     ap.add_argument("--auto", action="store_true", help="back up the saved selection without the dashboard")
     ap.add_argument("--restore", action="store_true", help="restore from this repo without the dashboard")
     ap.add_argument("--groups", help="comma-separated source ids for --auto or --restore")
@@ -1609,6 +1674,8 @@ def main() -> int:
             print(f"[{on}] {g.id:<17} {s.count:>6} files {human(s.size):>10}   {g.label}")
         return 0
     if args.create_repo:
+        if github_state() == "NO_GH" and not remote_url_safe() and not install_gh(rep):
+            return 1
         if github_state() == "SIGNED_OUT" and sys.stdin.isatty() and not remote_url_safe():
             print("You are not signed in to GitHub yet. Starting the GitHub sign-in; follow the prompts.")
             if not github_login():
